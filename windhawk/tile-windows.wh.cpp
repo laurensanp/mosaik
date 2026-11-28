@@ -70,6 +70,15 @@ you press the hotkey, so windows stay free to move in between.
   is never touched.
 * **Hotkeys:** Ctrl, Alt, Shift and Win with a letter, a digit or F1-F24. A
   letter or digit needs at least one of Ctrl, Alt, Shift or Win.
+* **Learn weights** (on by default): the mod notes how long you actively use
+  each app: only while you type or move the mouse (input in the last minute),
+  not while the screen is locked, not in fullscreen games or videos, not for
+  weight-0 apps. The data stays in the mod's own storage for 14 days and is
+  never sent anywhere. After about 5 active hours, a press of the tile hotkey
+  asks whether to use weights that match (e.g. `discord: 2.5 -> 4`). Nothing
+  changes unless you click **Yes**; **No** asks again in a few days. Accepted
+  weights win over the App weights list; turn the setting off to use only the
+  list.
 
 Windows of apps running as administrator (e.g. Task Manager) can't be moved by
 a normal app, so they are left out and the other windows are arranged without
@@ -156,6 +165,15 @@ Also available as a standalone PowerShell version:
   $description: >-
     Anything started from a path containing one of these counts as a game and
     is never touched.
+- learnWeights: true
+  $name: Learn weights
+  $description: >-
+    Notes how long you actively use each app (only while you type or move the
+    mouse, not while the screen is locked, not in fullscreen games or videos,
+    not for weight-0 apps; kept by the mod for 14 days, never sent anywhere).
+    After about 5 active hours a tile hotkey press asks whether to use weights
+    that match; nothing changes unless you click Yes. Weights you accepted win
+    over the App weights list; turn this off to use only the list.
 */
 // ==/WindhawkModSettings==
 
@@ -194,6 +212,7 @@ struct Settings {
     std::vector<std::wstring> wideApps;
     std::vector<std::wstring> mainScreenApps;
     std::vector<std::wstring> gameFolders;
+    bool learnWeights = true;
 };
 
 std::wstring ToLower(std::wstring s) {
@@ -210,6 +229,64 @@ std::wstring Trim(const std::wstring& s) {
     }
     size_t end = s.find_last_not_of(L" \t");
     return s.substr(start, end - start + 1);
+}
+
+// Data the mod keeps (Wh_SetStringValue) is stored as lines of tab-separated
+// fields.
+std::vector<std::vector<std::wstring>> ParseLines(const std::wstring& text) {
+    std::vector<std::vector<std::wstring>> lines;
+    size_t start = 0;
+    while (start < text.size()) {
+        size_t end = text.find(L'\n', start);
+        if (end == std::wstring::npos) {
+            end = text.size();
+        }
+        std::vector<std::wstring> fields;
+        size_t f = start;
+        while (true) {
+            size_t tab = text.find(L'\t', f);
+            if (tab == std::wstring::npos || tab > end) {
+                fields.push_back(text.substr(f, end - f));
+                break;
+            }
+            fields.push_back(text.substr(f, tab - f));
+            f = tab + 1;
+        }
+        lines.push_back(std::move(fields));
+        start = end + 1;
+    }
+    return lines;
+}
+
+std::wstring ReadValue(PCWSTR name) {
+    std::vector<WCHAR> buffer(1 << 18);
+    size_t n = Wh_GetStringValue(name, buffer.data(), buffer.size());
+    return std::wstring(buffer.data(), std::min(n, buffer.size() - 1));
+}
+
+std::wstring NumberText(double value) {
+    WCHAR text[32];
+    swprintf_s(text, L"%g", value);
+    return text;
+}
+
+// "name<TAB>number" lines -> map.
+std::map<std::wstring, double> ParseNumbers(const std::wstring& text) {
+    std::map<std::wstring, double> map;
+    for (const auto& line : ParseLines(text)) {
+        if (line.size() == 2 && !line[0].empty()) {
+            map[line[0]] = wcstod(line[1].c_str(), nullptr);
+        }
+    }
+    return map;
+}
+
+std::wstring NumbersText(const std::map<std::wstring, double>& map) {
+    std::wstring text;
+    for (const auto& [name, value] : map) {
+        text += name + L"\t" + NumberText(value) + L"\n";
+    }
+    return text;
 }
 
 // `name` is the full setting name, e.g. weights[2].apps[0] (it has no %, so
@@ -265,6 +342,14 @@ std::shared_ptr<Settings> LoadSettings() {
     s->wideApps = ReadListSetting(L"wideApps");
     s->mainScreenApps = ReadListSetting(L"mainScreenApps");
     s->gameFolders = ReadListSetting(L"gameFolders");
+    s->learnWeights = Wh_GetIntSetting(L"learnWeights") != 0;
+    if (s->learnWeights) {
+        // Suggestions the user accepted.
+        for (const auto& [app, weight] :
+             ParseNumbers(ReadValue(L"learnedWeights"))) {
+            s->weights[app] = weight;
+        }
+    }
     return s;
 }
 
@@ -668,6 +753,94 @@ std::vector<std::vector<Item>> GetMonitorGroups(const std::vector<Item>& items,
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// Usage (no Windows calls)
+
+struct Usage {
+    // Seconds of active use per app (lowercase process name).
+    std::map<std::wstring, double> time;
+    // "a|b" (sorted) -> how often you switched between the two.
+    std::map<std::wstring, double> switches;
+};
+
+// One day as stored: "day<TAB>n", then "time<TAB>app<TAB>seconds" and
+// "switch<TAB>a|b<TAB>count" lines.
+std::wstring UsageText(int day, const Usage& usage) {
+    std::wstring text = L"day\t" + std::to_wstring(day) + L"\n";
+    for (const auto& [app, sec] : usage.time) {
+        text += L"time\t" + app + L"\t" + NumberText(sec) + L"\n";
+    }
+    for (const auto& [pair, count] : usage.switches) {
+        text += L"switch\t" + pair + L"\t" + NumberText(count) + L"\n";
+    }
+    return text;
+}
+
+// Adds a stored day to `usage`; returns its day, -1 if there is none.
+int AddUsage(const std::wstring& text, Usage* usage) {
+    auto lines = ParseLines(text);
+    if (lines.empty() || lines[0].size() != 2 || lines[0][0] != L"day") {
+        return -1;
+    }
+    for (const auto& line : lines) {
+        if (line.size() != 3) {
+            continue;
+        }
+        double value = wcstod(line[2].c_str(), nullptr);
+        if (line[0] == L"time") {
+            usage->time[line[1]] += value;
+        } else if (line[0] == L"switch") {
+            usage->switches[line[1]] += value;
+        }
+    }
+    return _wtoi(lines[0][1].c_str());
+}
+
+struct WeightSuggestion {
+    std::wstring app;
+    double old;
+    double suggested;
+};
+
+// Weights from active time: the most-used app gets 5, the others
+// 1 + 4 * sqrt(their time / its time), in steps of 0.5. Nothing before
+// `minSeconds` of active time in all; weight-0 apps stay; only changes of 1
+// or more are suggested. Most-used first.
+std::vector<WeightSuggestion> SuggestWeights(
+    const Usage& usage,
+    const std::map<std::wstring, double>& weights,
+    double minSeconds = 5 * 3600) {
+    double total = 0;
+    double top = 0;
+    for (const auto& [app, sec] : usage.time) {
+        total += sec;
+        top = std::max(top, sec);
+    }
+    std::vector<WeightSuggestion> list;
+    if (total < minSeconds || top <= 0) {
+        return list;
+    }
+    std::vector<std::pair<std::wstring, double>> byTime(usage.time.begin(),
+                                                        usage.time.end());
+    std::stable_sort(byTime.begin(), byTime.end(),
+                     [](const auto& a, const auto& b) {
+                         return a.second > b.second;
+                     });
+    for (const auto& [app, sec] : byTime) {
+        auto it = weights.find(app);
+        double old = it == weights.end() ? 1 : it->second;
+        if (old <= 0) {
+            continue;
+        }
+        double suggested =
+            std::round((1 + 4 * std::sqrt(sec / top)) * 2) / 2;
+        if (std::abs(suggested - old) >= 1) {
+            list.push_back({app, old, suggested});
+        }
+    }
+    return list;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // Windows
 
 // EnumWindows callback (CALLBACK: 32-bit Windows needs stdcall, which a
@@ -1049,6 +1222,125 @@ void RestoreWindows() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// Usage tracking (on the hotkey thread, every 2 seconds)
+
+constexpr UINT kTickMs = 2000;
+constexpr int kUsageDays = 14;
+
+// Days since 1601 (local time).
+int Today() {
+    SYSTEMTIME st;
+    GetLocalTime(&st);
+    FILETIME ft;
+    SystemTimeToFileTime(&st, &ft);
+    ULARGE_INTEGER t;
+    t.LowPart = ft.dwLowDateTime;
+    t.HighPart = ft.dwHighDateTime;
+    return (int)(t.QuadPart / 864000000000ULL);
+}
+
+// One stored value per day, overwritten two weeks later.
+std::wstring UsageValueName(int day) {
+    return L"usage" + std::to_wstring(day % kUsageDays);
+}
+
+// Covers its whole monitor: a game, a video, the desktop.
+bool IsFullscreen(HWND hwnd) {
+    RECT r;
+    MONITORINFO mi{sizeof(mi)};
+    if (!hwnd || !GetWindowRect(hwnd, &r) ||
+        !GetMonitorInfo(MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST),
+                        &mi)) {
+        return false;
+    }
+    return r.left <= mi.rcMonitor.left && r.top <= mi.rcMonitor.top &&
+           r.right >= mi.rcMonitor.right && r.bottom >= mi.rcMonitor.bottom;
+}
+
+int g_usageDay = -1;
+Usage g_usageToday;
+bool g_usageDirty = false;
+std::wstring g_lastApp;
+int g_ticks = 0;
+
+void SaveUsage() {
+    if (g_usageDirty) {
+        Wh_SetStringValue(UsageValueName(g_usageDay).c_str(),
+                          UsageText(g_usageDay, g_usageToday).c_str());
+        g_usageDirty = false;
+    }
+}
+
+// The last 14 days, today included.
+Usage LoadRecentUsage() {
+    SaveUsage();
+    Usage usage;
+    int today = Today();
+    for (int i = 0; i < kUsageDays; i++) {
+        Usage day;
+        int d = AddUsage(ReadValue(UsageValueName(i).c_str()), &day);
+        if (d > today - kUsageDays && d <= today) {
+            for (const auto& [app, sec] : day.time) {
+                usage.time[app] += sec;
+            }
+            for (const auto& [pair, count] : day.switches) {
+                usage.switches[pair] += count;
+            }
+        }
+    }
+    return usage;
+}
+
+// Counts the foreground app, but only while you are really using it: input in
+// the last minute, screen not locked, not fullscreen, not a weight-0 app.
+// Also counts switches between two apps (for pair suggestions).
+void SampleUsage(const Settings& settings) {
+    int today = Today();
+    if (today != g_usageDay) {
+        SaveUsage();
+        g_usageDay = today;
+        g_usageToday = {};
+        Usage stored;
+        if (AddUsage(ReadValue(UsageValueName(today).c_str()), &stored) ==
+            today) {
+            g_usageToday = stored;
+        }
+    }
+    if (++g_ticks % 30 == 0) {
+        SaveUsage();
+    }
+    if (!settings.learnWeights) {
+        return;
+    }
+    LASTINPUTINFO li{sizeof(li)};
+    if (!GetLastInputInfo(&li) || GetTickCount() - li.dwTime > 60000) {
+        return;
+    }
+    // Locked: the input desktop is the secure one, which we can't open.
+    HDESK desk = OpenInputDesktop(0, FALSE, DESKTOP_READOBJECTS);
+    if (!desk) {
+        return;
+    }
+    CloseDesktop(desk);
+    HWND fg = GetForegroundWindow();
+    if (!fg || IsFullscreen(fg)) {
+        return;
+    }
+    AppInfo app = GetAppInfo(fg, settings);
+    if (app.name.empty() || app.w <= 0 || app.name == L"lockapp") {
+        return;
+    }
+    g_usageToday.time[app.name] += kTickMs / 1000.0;
+    if (!g_lastApp.empty() && g_lastApp != app.name) {
+        std::wstring pair = std::min(g_lastApp, app.name) + L"|" +
+                            std::max(g_lastApp, app.name);
+        g_usageToday.switches[pair]++;
+    }
+    g_lastApp = app.name;
+    g_usageDirty = true;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // Hotkey thread
 
 enum {
@@ -1068,8 +1360,81 @@ std::shared_ptr<Settings> GetSettings() {
     return g_settings;
 }
 
-// The message box about hotkey problems, so a new one isn't stacked on top.
+void ReloadSettings() {
+    auto settings = LoadSettings();
+    {
+        std::lock_guard<std::mutex> lock(g_settingsMutex);
+        g_settings = settings;
+    }
+    PostThreadMessage(g_threadId, kMsgReloadSettings, 0, 0);
+}
+
+// A message box still open on its own thread, so a new one isn't stacked on
+// top.
+bool StillOpen(HANDLE* thread) {
+    if (*thread) {
+        if (WaitForSingleObject(*thread, 0) == WAIT_TIMEOUT) {
+            return true;
+        }
+        CloseHandle(*thread);
+        *thread = nullptr;
+    }
+    return false;
+}
+
+// The message box about hotkey problems.
 HANDLE g_problemThread;
+// The question about suggestions.
+HANDLE g_askThread;
+
+DWORD WINAPI AskSuggestions(void* param) {
+    std::unique_ptr<std::vector<WeightSuggestion>> list(
+        (std::vector<WeightSuggestion>*)param);
+    std::wstring text =
+        L"Tile Windows noted how long you actively used your apps in the last "
+        L"14 days. Weights that match:\n\n";
+    for (const auto& s : *list) {
+        text += L"    " + s.app + L":  " + NumberText(s.old) + L"  ->  " +
+                NumberText(s.suggested) + L"\n";
+    }
+    text +=
+        L"\nUse them? (No: asked again in a few days. Turn off \"Learn "
+        L"weights\" in the mod settings to stop this.)";
+    if (MessageBox(nullptr, text.c_str(), L"Tile Windows",
+                   MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 |
+                       MB_SETFOREGROUND) != IDYES) {
+        return 0;
+    }
+    auto learned = ParseNumbers(ReadValue(L"learnedWeights"));
+    for (const auto& s : *list) {
+        learned[s.app] = s.suggested;
+    }
+    Wh_SetStringValue(L"learnedWeights", NumbersText(learned).c_str());
+    Wh_Log(L"Learned weights:\n%s", NumbersText(learned).c_str());
+    ReloadSettings();
+    return 0;
+}
+
+// After a tile hotkey press (you're at the desk then): asks about the
+// suggestions, at most every 3 days, never over a fullscreen game.
+void MaybeAskSuggestions(const Settings& settings) {
+    int today = Today();
+    if (!settings.learnWeights || StillOpen(&g_askThread) ||
+        today - Wh_GetIntValue(L"askedDay", 0) < 3 ||
+        IsFullscreen(GetForegroundWindow())) {
+        return;
+    }
+    auto list = SuggestWeights(LoadRecentUsage(), settings.weights);
+    if (list.empty()) {
+        return;
+    }
+    Wh_SetIntValue(L"askedDay", today);
+    auto* param = new std::vector<WeightSuggestion>(std::move(list));
+    g_askThread = CreateThread(nullptr, 0, AskSuggestions, param, 0, nullptr);
+    if (!g_askThread) {
+        delete param;
+    }
+}
 
 DWORD WINAPI ShowHotkeyProblem(void* param) {
     std::unique_ptr<std::wstring> text((std::wstring*)param);
@@ -1114,13 +1479,8 @@ void RegisterHotkeys(const Settings& settings) {
         return;
     }
     Wh_Log(L"%s", problems.c_str());
-    if (g_problemThread) {
-        if (WaitForSingleObject(g_problemThread, 0) == WAIT_TIMEOUT) {
-            // The last message is still open.
-            return;
-        }
-        CloseHandle(g_problemThread);
-        g_problemThread = nullptr;
+    if (StillOpen(&g_problemThread)) {
+        return;
     }
     // Shown on its own thread so the hotkeys that did work keep working.
     auto* text = new std::wstring(problems +
@@ -1142,16 +1502,23 @@ DWORD WINAPI HotkeyThread(void* readyEvent) {
     // Ready once the hotkeys work.
     RegisterHotkeys(*GetSettings());
     SetEvent((HANDLE)readyEvent);
+    UINT_PTR tick = SetTimer(nullptr, 0, kTickMs, nullptr);
 
     while (GetMessage(&msg, nullptr, 0, 0) > 0) {
-        if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyTile) {
-            TileWindows(*GetSettings());
+        if (msg.message == WM_TIMER && msg.wParam == tick) {
+            SampleUsage(*GetSettings());
+        } else if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyTile) {
+            auto settings = GetSettings();
+            TileWindows(*settings);
+            MaybeAskSuggestions(*settings);
         } else if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyRestore) {
             RestoreWindows();
         } else if (msg.message == kMsgReloadSettings) {
             RegisterHotkeys(*GetSettings());
         }
     }
+    KillTimer(nullptr, tick);
+    SaveUsage();
     UnregisterHotKey(nullptr, kHotkeyTile);
     UnregisterHotKey(nullptr, kHotkeyRestore);
     return 0;
@@ -1175,12 +1542,7 @@ BOOL WhTool_ModInit() {
 
 void WhTool_ModSettingsChanged() {
     Wh_Log(L">");
-    auto settings = LoadSettings();
-    {
-        std::lock_guard<std::mutex> lock(g_settingsMutex);
-        g_settings = settings;
-    }
-    PostThreadMessage(g_threadId, kMsgReloadSettings, 0, 0);
+    ReloadSettings();
 }
 
 void WhTool_ModUninit() {

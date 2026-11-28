@@ -63,6 +63,39 @@ BOOL Wh_SetFunctionHook(void*, void*, void**) {
     return TRUE;
 }
 
+// The mod's stored values (Wh_SetStringValue...), in memory.
+static std::map<std::wstring, std::wstring> g_values;
+
+size_t Wh_GetStringValue(PCWSTR name, PWSTR buffer, size_t chars) {
+    auto it = g_values.find(name);
+    if (it == g_values.end() || it->second.size() + 1 > chars) {
+        buffer[0] = 0;
+        return 0;
+    }
+    wcscpy(buffer, it->second.c_str());
+    return it->second.size();
+}
+
+BOOL Wh_SetStringValue(PCWSTR name, PCWSTR value) {
+    g_values[name] = value;
+    return TRUE;
+}
+
+int Wh_GetIntValue(PCWSTR name, int defaultValue) {
+    auto it = g_values.find(name);
+    return it == g_values.end() ? defaultValue : _wtoi(it->second.c_str());
+}
+
+BOOL Wh_SetIntValue(PCWSTR name, int value) {
+    g_values[name] = std::to_wstring(value);
+    return TRUE;
+}
+
+BOOL Wh_DeleteValue(PCWSTR name) {
+    g_values.erase(name);
+    return TRUE;
+}
+
 #include "../tile-windows.wh.cpp"
 
 // ---- checks ----
@@ -250,6 +283,43 @@ static void TestLayout() {
     DWORD ms = GetTickCount() - start;
     HarnessLog(L"30 apps took %u ms", ms);
     CHECK(ms < 3000, "30 apps should take less than 3 seconds");
+}
+
+// Learned weights: stored usage, suggestions, accepted weights.
+static void TestUsage() {
+    Usage u;
+    u.time[L"code"] = 4 * 3600;
+    u.time[L"discord"] = 2 * 3600;
+    u.time[L"spotify"] = 0.5 * 3600;
+    u.time[L"javaw"] = 3600;
+    u.switches[L"chrome|code"] = 12;
+    Usage back;
+    CHECK(AddUsage(UsageText(1234, u), &back) == 1234 &&
+              back.time == u.time && back.switches == u.switches,
+          "usage survives storing");
+    CHECK(AddUsage(L"", &back) == -1 && AddUsage(L"junk", &back) == -1,
+          "empty or broken usage is no day");
+
+    auto weights = LoadSettings()->weights;
+    Usage little;
+    little.time[L"code"] = 3600;
+    CHECK(SuggestWeights(little, weights).empty(),
+          "no suggestions before 5 active hours");
+    auto list = SuggestWeights(u, weights);
+    // code 5 -> 5, discord 2.5 -> 1 + 4 * sqrt(0.5) = 3.8 -> 4, spotify
+    // 2 -> 2.4 -> 2.5 (too small a change), javaw has weight 0.
+    CHECK(list.size() == 1 && list[0].app == L"discord" &&
+              list[0].old == 2.5 && list[0].suggested == 4,
+          "suggests discord 4, nothing else");
+
+    g_values[L"learnedWeights"] = NumbersText({{L"discord", 4}});
+    CHECK(LoadSettings()->weights[L"discord"] == 4,
+          "an accepted weight wins over the list");
+    g_testSettings[L"learnWeights"] = L"0";
+    CHECK(LoadSettings()->weights[L"discord"] == 2.5,
+          "Learn weights off: only the list counts");
+    g_testSettings[L"learnWeights"] = L"1";
+    g_values.clear();
 }
 
 // ---- live test with real windows and hotkeys ----
@@ -447,6 +517,7 @@ int wmain(int argc, wchar_t** argv) {
     if (wcscmp(argv[2], L"layout") == 0) {
         TestSettings();
         TestLayout();
+        TestUsage();
     } else {
         CreateDirectory(L"screenshots", nullptr);
         TestLive();
