@@ -8,3 +8,9 @@ MosaikHotkeys.exe
 usage/
 # Layout remembered per monitor set (dock memory)
 docks.json
+
+# Windhawk mod test harness output
+windhawk/test/harness.exe
+windhawk/test/settings.txt
+windhawk/test/screenshots/
+windhawk/test/screenshots-windhawk/

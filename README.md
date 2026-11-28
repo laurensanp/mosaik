@@ -8,13 +8,14 @@
 
 </div>
 
-Arranges all your open app windows across all monitors with one hotkey, sized by how much you use each app. Press **Ctrl+Alt+W** to arrange (hold it to see the layout first), **Ctrl+Alt+R** to maximize everything again. Only a tiny hotkey helper (about 5 MB) runs in the background; after you sign in, apps open at a normal default size (centered, not tiled) until you press Ctrl+Alt+W; otherwise it only notes which app you are using (for weight suggestions) until you press a hotkey.
+Arranges all your open app windows across all monitors with one hotkey, sized by how much you use each app. Press **Ctrl+Alt+W** to arrange (hold it to see the layout first), **Ctrl+Alt+R** to put every window back where it was before. Only a tiny hotkey helper (about 5 MB) runs in the background; after you sign in, apps open at a normal default size (centered, not tiled) until you press Ctrl+Alt+W; otherwise it only notes which app you are using (for weight suggestions) until you press a hotkey.
 
 - **Main monitor** gets only the apps you work in directly (editor, browser…). Chat, music and tools go to the other monitors.
 - **Best fit, not a fixed grid:** each monitor gets the mix of side-by-side columns and stacked rows that gives important apps the most room while every window stays readable.
 - **Never unreadable:** windows don't get smaller than 500×300 (scaled with your display scaling). If too many apps are open, the least important ones are minimized.
 - **Respects apps' own minimum sizes** (Discord, Steam, Spotify can't get very small) and works them into the layout.
-- **Games are left alone** and **keep focus**: pressing the hotkey while in a game doesn't pull you out of it.
+- **Games are left alone** and **keep focus**: pressing either hotkey while in a game doesn't pull you out of it.
+- **Real undo:** Ctrl+Alt+R puts each window back exactly as it was before the first Ctrl+Alt+W (size, position, maximized or minimized). Pressing Ctrl+Alt+W several times to try layouts doesn't lose that.
 - **Screen-share guard:** while you share your screen (Zoom, Google Meet and other sites in Chrome/Edge/Brave...), chat and mail apps move off the shared monitor (or are minimized with one monitor) and come back when the share ends.
 - **Docking:** when you plug in or remove a monitor, windows are re-arranged after a few seconds; with a monitor set you used before, the layout you had with it comes back.
 - **Learns your weights:** the helper notes which app you are in while you use keyboard or mouse (not when idle, locked or in a fullscreen game/video; stays on your PC, 14 days). After 5 active hours, Start menu → **Mosaik suggestions** shows better weights and applies them only if you say yes.
@@ -36,7 +37,7 @@ Paste this into PowerShell:
 irm https://raw.githubusercontent.com/laurensanp/mosaik/main/install.ps1 | iex
 ```
 
-It installs to `%LOCALAPPDATA%\Mosaik` and adds the hotkeys **Ctrl+Alt+W** (arrange) and **Ctrl+Alt+R** (maximize again).
+It installs to `%LOCALAPPDATA%\Mosaik` and adds the hotkeys **Ctrl+Alt+W** (arrange) and **Ctrl+Alt+R** (undo: windows back to their size, position and state from before).
 
 Run the same line again for a menu: **Update** (keeps your settings), **Settings** (opens `settings.json`), **Uninstall**.
 
