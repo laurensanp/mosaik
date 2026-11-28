@@ -483,6 +483,33 @@ static void TestDock() {
           "windows take the saved places of their app in order");
 }
 
+// Screen-share guard: settings and how capture records are read.
+static void TestShareGuard() {
+    auto s = LoadSettings();
+    CHECK(Contains(s->streamApps, L"discord") &&
+              Contains(s->streamApps, L"msteams") &&
+              Contains(s->privateApps, L"whatsapp.root") &&
+              Contains(s->privateApps, L"olk"),
+          "stream and private app defaults");
+    CHECK(AppNameFromPath(L"C:\\Apps\\Discord.EXE") == L"discord" &&
+              AppNameFromPath(L"obs64.exe") == L"obs64",
+          "app name from a path");
+    CHECK(ConsentAppName(
+              L"C:#Users#x#AppData#Local#Discord#app-1.0.9259#Discord.exe",
+              false) == L"discord",
+          "desktop app capture record");
+    CHECK(ConsentAppName(L"MSTeams_8wekyb3d8bbwe", true) == L"msteams" &&
+              ConsentAppName(L"Microsoft.ScreenSketch_8wekyb3d8bbwe", true) ==
+                  L"screensketch",
+          "store app capture record");
+    CHECK(CaptureInUse(134377003994927053, 0) &&
+              !CaptureInUse(134377003994927053, 134377004321140178) &&
+              !CaptureInUse(0, 0),
+          "capturing = started and not stopped since");
+    // Reads this user's real records (read only): must not crash.
+    HarnessLog(L"sharing now: \"%ls\"", GetSharingApp(*s).c_str());
+}
+
 // ---- live test with real windows and hotkeys ----
 static void PressHotkey(WORD key) {
     INPUT in[6] = {};
@@ -682,6 +709,7 @@ int wmain(int argc, wchar_t** argv) {
         TestPairs();
         TestPreview();
         TestDock();
+        TestShareGuard();
     } else {
         CreateDirectory(L"screenshots", nullptr);
         TestLive();
