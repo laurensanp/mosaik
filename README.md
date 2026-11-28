@@ -7,6 +7,7 @@ Arranges all your open app windows across all monitors with one hotkey, sized by
 - **Never unreadable:** windows don't get smaller than 500×300 (scaled with your display scaling). If too many apps are open, the least important ones are minimized.
 - **Respects apps' own minimum sizes** (Discord, Steam, Spotify can't get very small) and works them into the layout.
 - **Games are left alone** and **keep focus**: pressing the hotkey while in a game doesn't pull you out of it.
+- **Screen-share guard:** while you share your screen (Zoom, Google Meet and other sites in Chrome/Edge/Brave...), chat and mail apps move off the shared monitor (or are minimized with one monitor) and come back when the share ends.
 - **Docking:** when you plug in or remove a monitor, windows are re-arranged after a few seconds; with a monitor set you used before, the layout you had with it comes back.
 - **Learns your weights:** the helper notes which app you are in while you use keyboard or mouse (not when idle, locked or in a fullscreen game/video; stays on your PC, 14 days). After 5 active hours, Start menu → **Tile Windows suggestions** shows better weights and applies them only if you say yes.
 - **Preview:** hold Ctrl+Alt+W and every monitor shows boxes with the app names where the windows will go; let go to arrange, press Esc while holding to cancel. A short tap arranges right away.
@@ -45,6 +46,9 @@ Run the install command and choose **Settings**, or edit `settings.json` directl
 | `WideApps` | Apps that need width (videos, websites). They get wide slots (~1280 px) instead of narrow columns when possible. |
 | `MainScreenApps` | Apps that get the whole main monitor to themselves when open; everything else moves to the other monitors. Optional. |
 | `Pairs` | Apps that belong together, e.g. `[["Code", "WindowsTerminal"]]`: same monitor, side by side or stacked, touching. Tile Windows suggestions proposes the apps you switch between most. |
+| `StreamApps` | Apps that can share your screen. A share is noticed by their share toolbar or the browser's "... is sharing your screen" bar. Empty = guard off. |
+| `PrivateApps` | Apps moved off the shared monitor during a share and put back afterwards (not the app that shares). |
+| `ShareWindows` | Window titles or class names (`*` = anything) that mean a share is running, e.g. Zoom's `ZPFloatToolbarClass`. |
 | `AtSignIn` | After you sign in, apps open at a plain default size until you press the tile hotkey. `Maximized` apps open maximized instead, `Minimized` apps stay minimized. Optional. |
 | `GameFolders` | Anything started from these folders counts as a game and is never touched. |
 
@@ -67,6 +71,7 @@ Any number works as a group, e.g. `"4.5": ["Obsidian"]`. Higher weight = more sp
 | `Hotkeys.cs` | Source of the hotkey helper (built on your PC by Setup, starts with Windows) |
 | `Tile-Windows.ps1` | What Ctrl+Alt+W runs |
 | `Restore-Windows.ps1` | What Ctrl+Alt+R runs |
+| `Share-Guard.ps1` | Started by the helper when a screen share begins: moves private apps off the shared monitor until it ends |
 | `Suggest-Weights.ps1` | Start menu → Tile Windows suggestions: weights from your usage (`usage\` folder), applied after you confirm |
 | `Layout.ps1` | Settings loading and layout math |
 | `docks.json` | Created on your PC: the last layout per monitor set (for docking) |

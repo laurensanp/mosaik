@@ -104,4 +104,13 @@ $open = @([pscustomobject]@{ H = [IntPtr]13; Name = 'chrome' }, [pscustomobject]
 $b = Get-DockRestore $open $saved; if ($b.Count -ne 2 -or $null -ne $b[0].R -or $b[1].R[2] -ne 900) { throw "dock restore should match window 13 and Code by name" }
 $b = Get-DockRestore @([pscustomobject]@{ H = [IntPtr]14; Name = 'chrome' }, [pscustomobject]@{ H = [IntPtr]15; Name = 'chrome' }) $saved; if ($b.Count -ne 2 -or $b[0] -eq $b[1]) { throw "two chrome windows need two saved places" }
 if ($null -ne (Get-DockRestore @([pscustomobject]@{ H = [IntPtr]1; Name = 'Spotify' }) $saved)) { throw "an unknown app means: arrange anew" }
+# Screen-share guard: an older settings.json without the newer lists gets them from settings.default.json.
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); New-Item -ItemType Directory $tmp | Out-Null
+try {
+    Copy-Item "$PSScriptRoot\settings.default.json" $tmp
+    $old = [IO.File]::ReadAllText("$PSScriptRoot\settings.default.json") -replace '\s*"(StreamApps|PrivateApps|ShareWindows|Pairs)": \[[^\]]*\],', ''
+    if ($old -match '"PrivateApps": \[') { throw "test setup: lists not removed" }
+    [IO.File]::WriteAllText("$tmp\settings.json", $old); $c = Read-TileSettings "$tmp\settings.json"
+} finally { Remove-Item $tmp -Recurse }
+if (@($c.PrivateApps) -notcontains 'WhatsApp' -or @($c.StreamApps) -notcontains 'Zoom' -or @($c.ShareWindows) -notcontains 'ZPFloatToolbarClass' -or $null -eq $c.Pairs) { throw "defaults for newer settings missing" }
 "all tests ok"

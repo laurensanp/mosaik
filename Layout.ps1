@@ -19,7 +19,7 @@ function Read-TileSettings([string]$path) {
     }
     $cfg.Weights = $lookup
     $def = Join-Path (Split-Path $path) 'settings.default.json'   # settings added later: an older settings.json gets the defaults
-    foreach ($k in 'Pairs') { if ($null -eq $cfg.$k -and (Test-Path $def)) { $cfg | Add-Member $k (Get-Content $def -Raw -Encoding UTF8 | ConvertFrom-Json).$k } }
+    foreach ($k in 'Pairs', 'StreamApps', 'PrivateApps', 'ShareWindows') { if ($null -eq $cfg.$k -and (Test-Path $def)) { $cfg | Add-Member $k (Get-Content $def -Raw -Encoding UTF8 | ConvertFrom-Json).$k } }
     $cfg
 }
 

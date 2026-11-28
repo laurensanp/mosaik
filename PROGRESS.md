@@ -9,7 +9,7 @@ User's decisions (2026-11-28). Rename and new GitHub presentation come later, af
 |---|---|---|
 | 1 | Learned weights: the hotkey helper measures foreground time per app and suggests weights. User's concern: you may not be actively doing anything, so wrong data. So: only count while there was keyboard/mouse input in the last ~60 s (GetLastInputInfo), and not while the screen is locked or a fullscreen video/game runs; suggestions only after enough data (e.g. 5 active hours), shown in the install menu / a toast, applied only on confirmation. Data stays local | done, live test open (see below) |
 | 2 | Preview: holding the tile hotkey shows the layout (outlines on every monitor), releasing arranges. Esc while holding cancels | done, live test open (see below) |
-| 3 | Screen-share guard: when a streaming/call app shares a screen (Discord, Teams, Zoom, Slack huddles, Google Meet in the browser, OBS, etc.), private apps (WhatsApp, Telegram, Signal, Discord chat when not the one sharing, Outlook...) move off the shared monitor; old layout comes back after. Lists `StreamApps` and `PrivateApps` in settings.json with defaults | todo |
+| 3 | Screen-share guard: when a streaming/call app shares a screen (Discord, Teams, Zoom, Slack huddles, Google Meet in the browser, OBS, etc.), private apps (WhatsApp, Telegram, Signal, Discord chat when not the one sharing, Outlook...) move off the shared monitor; old layout comes back after. Lists `StreamApps` and `PrivateApps` in settings.json with defaults | done with limits, live test open (see below) |
 | 4 | Dock memory: when the number/arrangement of monitors changes (dock/undock), re-arrange automatically, or restore the last layout used with that monitor set | done, live test open (see below) |
 | 5 | Pairs: apps that belong together stay side by side. User asked how it is decided: `Pairs` list in settings.json, plus suggestions from the usage tracker (apps you switch between most often) | done, live test open (see below) |
 
@@ -86,6 +86,39 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   plug it back: ~6-8 s later the 2-monitor layout from before comes back. Also: monitors that turn off in standby can count
   as unplugged (then the same happens on wake, which should look right).
 - Limits: only arrangements made by the tool are remembered (not windows you moved by hand afterwards).
+
+## 3. Screen-share guard: done with limits, live test open
+
+- What Windows allows without admin: there is no API that says "this screen is being captured" (the Graphics Capture yellow
+  border is drawn by DWM, not a window; the privacy indicators only cover camera/mic). So detection = a window that the
+  sharing app shows only while sharing. Detection rule (helper `FindIndicator`, every 2 s while no share is known): a visible
+  window of a `StreamApps` process whose title or class matches a `ShareWindows` pattern (wildcards), or a browser share bar:
+  class `Chrome_WidgetWin_1`, topmost, unowned, titled, at most 150 px high. The second rule is from Chromium's source
+  (`screen_capture_notification_ui_views.cc`: its own top-level widget, floating z-order, title = the notification text), so it
+  works in any UI language; the English title patterns are a second way for Chromium.
+- Defaults: StreamApps Discord, Teams, ms-teams, Zoom, slack, obs64, chrome, msedge, brave, firefox, opera, vivaldi; PrivateApps
+  WhatsApp, WhatsApp.Root, Telegram, Signal, OUTLOOK, olk, thunderbird, Discord; ShareWindows `ZPFloatToolbarClass` (Zoom's
+  floating toolbar class, from a public Zoom automation script; that it shows only while sharing is not verified),
+  `* is sharing your screen*`, `* is sharing a window*`, `*Sharing Indicator*` (Firefox, English, not verified).
+- On a hit the helper runs `Share-Guard.ps1 -Indicator <hwnd>` (arg pair `"SHARE"`, added by Setup.ps1). Shared monitor = the
+  one the indicator window is on. While the indicator exists (checked every 2 s), PrivateApps windows on that monitor, except
+  the sharing app's own (Discord sharing keeps Discord), are moved centered onto another monitor (same size, capped) or
+  minimized with one monitor; new ones that open during the share too. When it closes, each goes back to its old rect
+  (maximized ones maximized again). Focus stays where it was. Old settings.json without the lists get the defaults.
+- Not detectable (limits): Discord Go Live and OBS (no window shows the share; StreamApps lists them only for a ShareWindows
+  pattern you add), Slack huddles, Teams (new Teams' sharing bar is not verified: may hit the Chromium rule or need a
+  pattern), a browser bar the user hid with "Hide", the shared monitor when Chrome shares a different screen than the one
+  its bar is on. A wrong match only moves private apps and puts them back.
+- Verified: Test.ps1 (defaults for older settings); compile + reflection: `Like`, `FindIndicator` finds a fake share bar
+  (off-screen, titled "meet.google.com is sharing your screen.", process added to StreamApps) and finds nothing on this PC
+  without it (Brave, Discord, Spotify, WhatsApp open; enumerated: no topmost unowned titled window but the taskbars);
+  dry run of Share-Guard.ps1 with the stub Tiler (indicator = Brave's window, 2 monitors): the private app on Brave's monitor
+  moved to the other monitor and back after the indicator closed, the private app on the other monitor and Brave stayed.
+- Live test by hand: Update. Open WhatsApp on the main monitor. (1) Google Meet in Chrome/Brave/Edge, present "Entire
+  screen": within ~2 s WhatsApp moves to the second monitor; stop presenting: it comes back. (2) Same with Zoom "Share
+  screen"; also check whether Zoom's `ZPFloatToolbarClass` exists without sharing (e.g. meeting minimized): then remove that
+  pattern. (3) New Teams share: if nothing happens, find the sharing bar's title/class (e.g. with a window spy) and add it to
+  ShareWindows. (4) With one monitor: WhatsApp minimizes and comes back.
 
 ## Notes
 
