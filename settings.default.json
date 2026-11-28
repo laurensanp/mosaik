@@ -1,8 +1,8 @@
 {
     "_help": {
         "New": "Filled in automatically: open apps that have no weight yet. Move each name into a group under Weights.",
-        "Hotkey": "Shortcut that arranges the windows. After changing it, run the install command again and choose Update.",
-        "RestoreHotkey": "Shortcut that maximizes all apps again. After changing it, run the install command again and choose Update.",
+        "Hotkey": "Shortcut that arranges the windows, e.g. CTRL+ALT+W (a letter or digit needs CTRL, ALT, SHIFT or WIN; F1-F24 also work alone). After changing it, run the install command again and choose Update.",
+        "RestoreHotkey": "Shortcut that puts every window back as it was before tiling. After changing it, run the install command again and choose Update.",
         "Gap": "Space in px between windows and to the screen edge (at 100% display scaling; scaled automatically).",
         "MinWidth": "Narrowest allowed window in px (at 100% scaling). If apps don't fit, the least important one is minimized.",
         "MinHeight": "Lowest allowed window in px (at 100% scaling). Same rule as MinWidth.",
@@ -14,6 +14,10 @@
         "Weights any number": "Any number works as a group, e.g. \"4.5\": [...] to rank apps between 4 and 5.",
         "WideApps": "Apps that need width (videos, websites): they get wide slots (about 1280 px) instead of narrow columns when possible.",
         "MainScreenApps": "Apps that get the whole main monitor to themselves when open (still tiled, not maximized); everything else moves to the other monitors. Optional.",
+        "Pairs": "Apps that belong together, e.g. [\"Code\", \"WindowsTerminal\"]: they go to the same monitor (the more important one's) and side by side or stacked, touching. Start menu > Mosaik suggestions proposes the apps you switch between most.",
+        "StreamApps": "Apps that can share your screen (calls, streaming, browsers for Google Meet etc.). A share is noticed by a window of one of them (a ShareWindows match or a browser's floating \"... is sharing your screen\" bar, its monitor is the shared one) or by Windows' record that one of them is capturing the screen (Discord, new Teams = MSTeams; the main monitor counts as shared). Empty list = guard off.",
+        "PrivateApps": "Apps moved off the shared monitor while a share runs (to another monitor, or minimized with one monitor) and put back afterwards. The app that shares stays (e.g. Discord when Discord shares).",
+        "ShareWindows": "Window titles or class names (* = anything) that mean a share is running, e.g. Zoom's share toolbar ZPFloatToolbarClass.",
         "AtSignIn": "Until you first press the tile hotkey after signing in, apps open at a plain default size (centered, not tiled). Apps in Maximized open maximized instead, apps in Minimized are kept minimized. Optional.",
         "GameFolders": "Anything started from these folders counts as a game and is never touched. Write backslashes twice."
     },
@@ -58,6 +62,10 @@
         "brave", "chrome", "msedge", "firefox", "opera", "vivaldi", "vlc"
     ],
     "MainScreenApps": [],
+    "Pairs": [],
+    "StreamApps": ["Discord", "Teams", "ms-teams", "MSTeams", "Zoom", "slack", "obs64", "chrome", "msedge", "brave", "firefox", "opera", "vivaldi"],
+    "PrivateApps": ["WhatsApp", "WhatsApp.Root", "Telegram", "Signal", "OUTLOOK", "olk", "thunderbird", "Discord"],
+    "ShareWindows": ["ZPFloatToolbarClass", "* is sharing your screen*", "* is sharing a window*", "*Sharing Indicator*"],
     "AtSignIn": { "Maximized": [], "Minimized": [] },
     "GameFolders": [
         "\\steamapps\\", "\\Epic Games\\", "\\Riot Games\\", "\\XboxGames\\", "\\WindowsApps\\Microsoft.MinecraftUWP",

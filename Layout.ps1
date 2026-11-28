@@ -1,10 +1,25 @@
-# Settings and layout math shared by the scripts. Only Get-AppInfo talks to Windows, so Test.ps1 can check the rest on its own.
+# Settings and layout math shared by the scripts. Only Get-AppInfo and Move-OldInstall touch Windows, so Test.ps1 can check the rest on its own.
 
 # Your settings live in settings.json (not in git). On first run it is created from settings.default.json.
 function Get-SettingsFile([string]$root) {
     $file = Join-Path $root 'settings.json'
     if (-not (Test-Path $file)) { Copy-Item (Join-Path $root 'settings.default.json') $file }
     $file
+}
+
+# Tile Windows was renamed Mosaik. If $old holds an install: settings.json, usage\ and docks.json are copied to $new (never
+# over what is there), its Start-menu/autostart entries ($menu, $startup) and anything still running from it are removed,
+# then the folder is deleted. $true if there was one.
+function Move-OldInstall([string]$old, [string]$new, [string]$menu, [string]$startup) {
+    if (-not (Test-Path "$old\Setup.ps1") -or (Resolve-Path $old).Path -eq (Resolve-Path $new).Path) { return $false }
+    foreach ($n in 'settings.json', 'usage', 'docks.json') { if ((Test-Path "$old\$n") -and -not (Test-Path "$new\$n")) { Copy-Item "$old\$n" $new -Recurse } }
+    Remove-Item "$menu\Tile Windows.lnk", "$menu\Restore Windows.lnk", "$menu\Tile Windows suggestions.lnk", "$startup\Tile Windows Hotkeys.lnk" -ErrorAction SilentlyContinue
+    # the old helper and its sign-in script (Restore-Windows.ps1 -Startup waits for the old helper's event forever)
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'TileWindowsHotkeys.exe'" | Where-Object { $_.CommandLine -like "*$old\*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 300
+    Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue   # if a file is still in use, the copies above are done anyway
+    $true
 }
 
 # Reads settings.json. Weights come grouped as { "3": ["Code", ...] } and are turned into a lookup: name -> weight
@@ -18,6 +33,8 @@ function Read-TileSettings([string]$path) {
         foreach ($app in $grp.Value) { if ($lookup.ContainsKey($app)) { throw "$app is in two weight groups" }; $lookup[$app] = $w }
     }
     $cfg.Weights = $lookup
+    $def = Join-Path (Split-Path $path) 'settings.default.json'   # settings added later: an older settings.json gets the defaults
+    foreach ($k in 'Pairs', 'StreamApps', 'PrivateApps', 'ShareWindows') { if ($null -eq $cfg.$k -and (Test-Path $def)) { $cfg | Add-Member $k (Get-Content $def -Raw -Encoding UTF8 | ConvertFrom-Json).$k } }
     $cfg
 }
 
@@ -29,6 +46,28 @@ function Get-AppInfo([IntPtr]$hwnd, $cfg) {
     $w = if ($known) { [double]$cfg.Weights[$name] } else { 1.0 }
     if ($cfg.GameFolders | Where-Object { $path -like "*$_*" }) { $w = 0; $known = $true }
     [pscustomobject]@{ Name = $name; W = $w; Known = $known }
+}
+
+# Monitor set as text (sorted bounds), the key for the layout remembered per monitor set. $bounds: rectangles.
+function Get-MonitorKey($bounds) { (@($bounds | ForEach-Object { "$($_.X),$($_.Y),$($_.Width),$($_.Height)" }) | Sort-Object) -join ';' }
+
+# Saved positions for the open windows ($items with .H and .Name), from $saved (entries H, Name, R = @(x,y,w,h) or $null =
+# minimized): same window first, else a saved window of the same app. $null if any open window has no saved place.
+function Get-DockRestore($items, $saved) {
+    $used = @{}; $out = @()
+    foreach ($it in $items) {
+        $e = @($saved | Where-Object { [long]$_.H -eq [long]$it.H -and $_.Name -eq $it.Name -and -not $used.ContainsKey($_) })[0]
+        if (-not $e) { $e = @($saved | Where-Object { $_.Name -eq $it.Name -and -not $used.ContainsKey($_) })[0] }
+        if (-not $e) { return $null }
+        $used[$e] = 1; $out += , $e
+    }
+    , $out
+}
+
+# Virtual keys of a hotkey text like "CTRL+ALT+W" (to see whether it is still held). WIN: both Windows keys.
+function Get-HotkeyKeys([string]$text) {
+    [int[]]@(foreach ($p in $text.ToUpperInvariant().Split('+')) { $p = $p.Trim()
+        switch -regex ($p) { '^(CTRL|CONTROL)$' { 0x11 } '^ALT$' { 0x12 } '^SHIFT$' { 0x10 } '^WIN$' { 0x5B; 0x5C } '^F(\d+)$' { 0x6F + [int]$matches[1] } '^[A-Z0-9]$' { [int][char]$p } } })
 }
 
 # Apps seen without a weight are kept in "New" in settings.json until you move them into a weight group.
@@ -77,10 +116,12 @@ function Get-ColumnSlots($cols, [double[]]$w, [int[]]$needW, [int[]]$needH, [int
 # as can be shown readably (slot >= $minW x $minH). Among those it picks the highest score: important apps get more
 # area, and slots below a comfortable size count less ($comfortW per app, ~800 or 1280 for WideApps, x $comfortH).
 # $bigRight mirrors it so the first column faces the other monitor.
+# $together: indexes i whose slots i and i+1 must touch (Pairs); if that would cost a shown app, it is dropped.
 # $seed > 0: a random pick (same seed = same pick) among the layouts nearly as good as the best, also rows instead of
 # columns and mirrored ones, but not $avoid (the Sig of the layout shown last). 0 = always the best one.
 # Returns @{ Slots = per-index @(x,y,w,h); Count = how many of the first apps are shown; Sig = the layout as text }.
-function Get-BestLayout([double[]]$w, [int[]]$needW, [int[]]$needH, [int]$x, [int]$y, [int]$width, [int]$height, [bool]$bigRight, [int]$gap, [int]$minW, [int]$minH, [int[]]$comfortW = @(), [int]$comfortH = 600, [int]$seed = 0, [string]$avoid = '') {
+function Get-BestLayout([double[]]$w, [int[]]$needW, [int[]]$needH, [int]$x, [int]$y, [int]$width, [int]$height, [bool]$bigRight, [int]$gap, [int]$minW, [int]$minH, [int[]]$comfortW = @(), [int]$comfortH = 600, [int]$seed = 0, [string]$avoid = '', [int[]]$together = @()) {
+    $free = if ($together.Count) { Get-BestLayout $w $needW $needH $x $y $width $height $bigRight $gap $minW $minH $comfortW $comfortH $seed $avoid }
     $maxCols = [math]::Max(1, [math]::Floor($width / ($minW + $gap))); $maxRows = [math]::Max(1, [math]::Floor($height / ($minH + $gap)))
     $styles = @(, @($false, $bigRight))   # (rows instead of columns, mirrored)
     if ($seed) { $styles = @(@($false, $false), @($false, $true), @($true, $false), @($true, $true)) }
@@ -105,11 +146,12 @@ function Get-BestLayout([double[]]$w, [int[]]$needW, [int[]]$needH, [int]$x, [in
                 if ($sw -lt $minW -or $sh -lt $minH -or ($i -lt $needW.Count -and $needW[$i] -gt $s[2] + 1) -or ($i -lt $needH.Count -and $needH[$i] -gt $s[3] + 1)) { $ok = $false; break }
                 # Below the comfortable size counts double, so very flat or very narrow windows lose against a balanced mix.
                 $score += $w[$i] * ([math]::Log($sw * $sh) + 2 * [math]::Log([math]::Min(1.0, $sw / $(if ($i -lt $comfortW.Count -and $comfortW[$i]) { $comfortW[$i] } else { 800 }))) + 2 * [math]::Log([math]::Min(1.0, $sh / $comfortH))) }   # 1.0, not 1: Min(int,int) would round
+            foreach ($i in $together) { if ($ok -and $i + 1 -lt $k -and -not (Test-Touch $slots[$i] $slots[$i + 1])) { $ok = $false } }
             if (-not $ok) { continue }
             if ($score -gt $bestScore) { $bestScore = $score; $best = $slots }
             [void]$found.Add(@{ Slots = $slots; Score = $score; Sig = (@($slots[0..($k - 1)] | ForEach-Object { $_ -join ',' }) -join ';') })
         } }
-        if (-not $best) { continue }
+        if (-not $best) { if ($free -and $k -le $free.Count) { return $free }; continue }
         if (-not $seed) { return @{ Slots = $best; Count = $k; Sig = '' } }
         if ($k -eq 2) {   # two apps: only side by side (they just swap sides), unless that doesn't fit
             $side = @($found | Where-Object { $_.Slots[0][1] -eq $_.Slots[1][1] }); if ($side.Count) { $found = $side; $bestScore = [double]::NegativeInfinity; foreach ($f in $side) { if ($f.Score -gt $bestScore) { $bestScore = $f.Score } } } }
@@ -122,9 +164,25 @@ function Get-BestLayout([double[]]$w, [int[]]$needW, [int[]]$needH, [int]$x, [in
     $one = New-Object object[] $w.Count; $one[0] = @($x, $y, $width, $height); @{ Slots = $one; Count = 1; Sig = '' }
 }
 
-# Which monitor each app goes to. $items: objects with .W, sorted most-used first; $screenCount: monitors (0 = main).
+# Do two slots @(x,y,w,h) share an edge?
+function Test-Touch($a, $b) {
+    (($a[0] + $a[2] -eq $b[0] -or $b[0] + $b[2] -eq $a[0]) -and $a[1] -lt $b[1] + $b[3] -and $b[1] -lt $a[1] + $a[3]) -or
+    (($a[1] + $a[3] -eq $b[1] -or $b[1] + $b[3] -eq $a[1]) -and $a[0] -lt $b[0] + $b[2] -and $b[0] -lt $a[0] + $a[2])
+}
+
+# Pairs from settings.json: @(@("Code", "WindowsTerminal"), ...). Is a + b one of them (either order, any case)?
+function Test-Pair($pairs, [string]$a, [string]$b) {
+    foreach ($p in @($pairs)) { if (($p[0] -eq $a -and $p[1] -eq $b) -or ($p[0] -eq $b -and $p[1] -eq $a)) { return $true } }
+    $false
+}
+
+# Indexes i in a monitor's list where items i and i+1 are a pair (for Get-BestLayout's $together).
+function Get-PairIndexes($g, $pairs) { [int[]]@(for ($i = 0; $i + 1 -lt $g.Count; $i++) { if (Test-Pair $pairs $g[$i].Name $g[$i + 1].Name) { $i } }) }
+
+# Which monitor each app goes to. $items: objects with .W (and .Name), sorted most-used first; $screenCount: monitors (0 = main).
 # Main monitor gets the MainScreenApps alone if one is open, else only weight 3+ apps (or the most-used one if none); the rest spread over the other monitors by weight.
-function Get-MonitorGroups($items, [int]$screenCount) {
+# $pairs: the less important app of a pair joins the other's monitor, right after it (so the layout can keep them side by side).
+function Get-MonitorGroups($items, [int]$screenCount, $pairs = @()) {
     $groups = @(0..($screenCount - 1) | ForEach-Object { , (New-Object System.Collections.ArrayList) })
     $direct = @($items | Where-Object { $_.Solo })   # MainScreenApps: the main monitor is theirs alone
     if ($direct.Count -eq 0) { $direct = @($items | Where-Object { $_.W -ge 3 }) }
@@ -135,5 +193,58 @@ function Get-MonitorGroups($items, [int]$screenCount) {
     foreach ($it in @($items | Where-Object { $direct -notcontains $_ })) {
         $m = 1; for ($j = 2; $j -lt $screenCount; $j++) { if ($load[$j] -lt $load[$m]) { $m = $j } }
         [void]$groups[$m].Add($it); $load[$m] += $it.W }
+    foreach ($p in @($pairs)) {
+        $a = @($items | Where-Object { $_.Name -eq $p[0] })[0]; $b = @($items | Where-Object { $_.Name -eq $p[1] })[0]
+        if (-not $a -or -not $b -or $a.Solo -or $b.Solo) { continue }
+        if ([array]::IndexOf($items, $b) -lt [array]::IndexOf($items, $a)) { $a, $b = $b, $a }
+        foreach ($g in $groups) { $g.Remove($b) }
+        foreach ($g in $groups) { if ($g.Contains($a)) { $g.Insert($g.IndexOf($a) + 1, $b) } }
+    }
     , $groups
+}
+
+# Sums usage\*.json (written by the hotkey helper, last 14 days): Time = seconds you were active in each app,
+# Switches = "A|B" -> how often you switched between the two.
+function Get-Usage([string]$dir) {
+    $time = @{}; $switches = @{}
+    foreach ($f in @(Get-ChildItem (Join-Path $dir 'usage') -Filter *.json -ErrorAction SilentlyContinue)) {
+        try { $d = Get-Content $f.FullName -Raw | ConvertFrom-Json } catch { continue }   # a half-written file is skipped
+        foreach ($p in $d.Time.PSObject.Properties) { $time[$p.Name] = [int]$time[$p.Name] + $p.Value }
+        foreach ($p in $d.Switches.PSObject.Properties) { $switches[$p.Name] = [int]$switches[$p.Name] + $p.Value }
+    }
+    @{ Time = $time; Switches = $switches }
+}
+
+# Weights from active time: the most-used app gets 5, the others 1 + 4 * sqrt(their time / its time), in steps of 0.5.
+# Nothing before $minHours of active time; weight-0 apps stay; only changes of 1 or more are suggested.
+function Get-WeightSuggestions($time, $weights, [double]$minHours = 5) {
+    $total = 0.0; $top = 0.0; foreach ($v in $time.Values) { $total += $v; if ($v -gt $top) { $top = $v } }
+    if ($total -lt $minHours * 3600) { return }
+    foreach ($name in @($time.Keys | Sort-Object { - $time[$_] })) {
+        $old = if ($weights.ContainsKey($name)) { [double]$weights[$name] } else { 1.0 }
+        if ($old -eq 0) { continue }
+        $new = [math]::Round((1 + 4 * [math]::Sqrt($time[$name] / $top)) * 2) / 2
+        if ([math]::Abs($new - $old) -ge 1) { [pscustomobject]@{ Name = $name; Old = $old; New = $new } }
+    }
+}
+
+# Pairs you switched between at least $min times (most first, at most $count) that aren't in $pairs yet.
+function Get-PairSuggestions($switches, $pairs, [int]$count = 3, [int]$min = 20) {
+    @($switches.Keys | Where-Object { $ab = $_ -split '\|'; $switches[$_] -ge $min -and -not (Test-Pair $pairs $ab[0] $ab[1]) } |
+        Sort-Object { - $switches[$_] } | Select-Object -First $count | ForEach-Object { , ($_ -split '\|') })
+}
+
+# Returns settings text with "Pairs" set to $pairs (added before GameFolders if the file has no Pairs yet).
+function Set-Pairs([string]$text, $pairs) {
+    $list = ('"Pairs": [' + ((@($pairs) | ForEach-Object { '["' + ($_ -join '", "') + '"]' }) -join ', ') + ']').Replace('$', '$$')
+    if ($text -match '"Pairs"\s*:\s*\[') { return $text -replace '"Pairs"\s*:\s*\[(\s*\[[^\]]*\]\s*,?)*\s*\]', $list }
+    $text -replace '(\s*)"GameFolders"(\s*:\s*\[)', ('$1' + $list + ',$1"GameFolders"$2')
+}
+
+# Returns settings text with the Weights block rebuilt from $weights (name -> weight): one line per group, highest first.
+function Set-Weights([string]$text, $weights) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $groups = @($weights.Keys | Group-Object { ([double]$weights[$_]).ToString($inv) } | Sort-Object { - [double]::Parse($_.Name, $inv) })
+    $lines = foreach ($g in $groups) { '        "' + $g.Name + '": [' + ((@($g.Group | Sort-Object) | ForEach-Object { '"' + $_ + '"' }) -join ', ') + ']' }
+    $text -replace '"Weights"\s*:\s*\{[^{}]*\}', ("`"Weights`": {`n" + ($lines -join ",`n") + "`n    }").Replace('$', '$$')
 }
