@@ -11,6 +11,20 @@ Status per item: todo / doing / done (verified how) / blocked (why).
   minimized only once the layout is final, restore placement twice for mixed scaling, hotkeys need a modifier and must differ,
   CI workflow (helper exe name now MosaikHotkeys.exe); plus the five features, the preview's first pass = the shown plan, and
   the Mosaik rename.
+- Worktree `C:\Users\laure\git\tile-windows-windhawk` removed after the merge (clean); branch `feat/windhawk-niche` kept.
+
+## Left for the user's OK (nothing pushed yet)
+
+1. GitHub repo rename laurensanp/tile-windows -> laurensanp/mosaik, **before pushing** (the install line, README links, the
+   mod's homepage and screenshot URL point at mosaik; the old raw URL keeps working through GitHub's redirect).
+2. Push `feat/niche-ideas` and merge to main (it also brings origin/windhawk-mod's commits and the CI workflow into main).
+   Delete this file before the merge.
+3. Social preview: upload `.github/assets/social-preview.png` by hand (repo Settings, Social preview).
+4. Windhawk submission: copy `windhawk/mosaik.wh.cpp` to the fork laurensanp/windhawk-mods as `mods/mosaik.wh.cpp` (remove
+   `mods/tile-windows.wh.cpp` there), retitle PR ramensoftware/windhawk-mods#7987 to Mosaik (new id `mosaik`, version 2.0).
+5. Hand tests: every "Live test by hand" item below (PowerShell: learned weights, pairs, preview, dock memory, screen-share
+   guard incl. the capture record with Discord/Teams, Ctrl+Alt+R undo, migration from %LOCALAPPDATA%\TileWindows; Windhawk:
+   all five features, installing `mosaik` next to / instead of `tile-windows`).
 
 ## PowerShell version
 
@@ -159,13 +173,11 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
 - Verified: Test.ps1 (fake old folder + fake menu/startup folders in the scratchpad: copies, no overwrite, shortcuts gone,
   other shortcut kept, folder deleted, second run finds nothing); Hotkeys.cs compiled like Setup.ps1 into a temp folder,
   Native.cs loads, all scripts parse. Not run: install.ps1/Setup.ps1 against the real system.
-- Left, each after the user's OK: Windhawk mod rename, merge of the windhawk-mod branch, GitHub repo rename
-  laurensanp/tile-windows -> laurensanp/mosaik (must happen before the new install line works), push, social preview upload
-  by hand (repo Settings, `.github/assets/social-preview.png`).
+- Windhawk mod rename and the merge of the windhawk-mod branch: done (see the top and "Windhawk mod").
 
 ### Notes
 
-- Name chosen 2026-11-28: Mosaik (renamed after the features, see above). The Windhawk mod gets the same features in worktree C:\Users\laure\git\tile-windows-windhawk (branch feat/windhawk-niche), another agent.
+- Name chosen 2026-11-28: Mosaik (renamed after the features, see above). The Windhawk mod got the same features on branch feat/windhawk-niche (merged here; its worktree C:\Users\laure\git\tile-windows-windhawk was removed 2026-11-28, the branch stays).
 
 - PowerShell 5.1 + C# helper (`Hotkeys.cs`, built by Setup.ps1). No admin, nothing to install. Install line and menu stay as in the global rules.
 - Test.ps1 checks settings and layout math; extend it for new logic. Moving the user's real windows is not done by agents without asking.
