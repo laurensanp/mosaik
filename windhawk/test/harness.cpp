@@ -16,7 +16,7 @@
 #include <string>
 
 // ---- Windhawk API stand-ins ----
-#define WH_MOD_ID L"tile-windows"
+#define WH_MOD_ID L"mosaik"
 #define WH_MOD_VERSION L"1.0"
 
 static void HarnessLog(const wchar_t* fmt, ...) {
@@ -96,7 +96,7 @@ BOOL Wh_DeleteValue(PCWSTR name) {
     return TRUE;
 }
 
-#include "../tile-windows.wh.cpp"
+#include "../mosaik.wh.cpp"
 
 // ---- checks ----
 static int g_failures = 0;

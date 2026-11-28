@@ -1,11 +1,11 @@
 // ==WindhawkMod==
-// @id              tile-windows
-// @name            Tile Windows
+// @id              mosaik
+// @name            Mosaik
 // @description     Arrange all open windows across all monitors with one hotkey, sized by how much you use each app
-// @version         1.0
+// @version         2.0
 // @author          laurensanp
 // @github          https://github.com/laurensanp
-// @homepage        https://github.com/laurensanp/tile-windows
+// @homepage        https://github.com/laurensanp/mosaik
 // @include         windhawk.exe
 // @compilerOptions -ldwmapi -lshell32 -lgdi32 -ladvapi32
 // @license         MIT
@@ -13,7 +13,7 @@
 
 // ==WindhawkModReadme==
 /*
-# Tile Windows
+# Mosaik
 
 Arranges all your open app windows across all monitors with one hotkey, sized
 by how much you use each app. Press **Ctrl+Alt+W** to arrange, **Ctrl+Alt+R**
@@ -21,8 +21,8 @@ to put every window back where it was. Windows only move when you press a
 hotkey, plus two optional helpers: dock memory and the screen-share guard
 (below).
 
-![Five apps arranged by Tile Windows on one
-monitor](https://raw.githubusercontent.com/laurensanp/tile-windows/95335922cbbccc911ff82c0f7f17bb88e7aae497/windhawk/screenshot.png)
+![Five apps arranged by Mosaik on one
+monitor](https://raw.githubusercontent.com/laurensanp/mosaik/95335922cbbccc911ff82c0f7f17bb88e7aae497/windhawk/screenshot.png)
 
 * **Main monitor** gets only the apps you work in directly (weight 3 and up:
   editor, browser...). Chat, music and tools go to the other monitors.
@@ -78,7 +78,7 @@ admin rights. Limits:
 [MultiWM](https://windhawk.net/mods/multiwm) and
 [Adaptive Windows](https://windhawk.net/mods/adaptive-windows) arrange the
 windows by a layout scheme (master and stack, grids, per-desktop layouts).
-Tile Windows instead arranges all monitors at once by **how much you use each
+Mosaik instead arranges all monitors at once by **how much you use each
 app**:
 the weight of an app decides how big its window gets, which monitor it goes
 to, and which apps get minimized when not everything fits. It only acts when
@@ -121,7 +121,10 @@ a normal app, so they are left out and the other windows are arranged without
 them. Windows of apps that don't respond are left out too.
 
 Also available as a standalone PowerShell version:
-[laurensanp/tile-windows](https://github.com/laurensanp/tile-windows).
+[laurensanp/mosaik](https://github.com/laurensanp/mosaik).
+
+This mod used to be called Tile Windows (id `tile-windows`). Mosaik is a new
+mod id: install it, then remove the old mod (its settings don't move over).
 */
 // ==/WindhawkModReadme==
 
@@ -1942,7 +1945,7 @@ LRESULT CALLBACK PreviewProc(HWND hwnd, UINT msg, WPARAM wParam,
 // One click-through, topmost, half-transparent window per monitor with the
 // planned slots and app names. Never takes the focus.
 void ShowPreview(const TilePlan& plan) {
-    static const wchar_t* kClass = L"TileWindowsPreview";
+    static const wchar_t* kClass = L"MosaikPreview";
     static bool registered = [] {
         WNDCLASS wc{};
         wc.lpfnWndProc = PreviewProc;
@@ -2159,7 +2162,7 @@ struct Suggestions {
 DWORD WINAPI AskSuggestions(void* param) {
     std::unique_ptr<Suggestions> list((Suggestions*)param);
     std::wstring text =
-        L"Tile Windows noted how you actively used your apps in the last 14 "
+        L"Mosaik noted how you actively used your apps in the last 14 "
         L"days.\n";
     if (!list->weights.empty()) {
         text += L"\nWeights that match:\n";
@@ -2177,7 +2180,7 @@ DWORD WINAPI AskSuggestions(void* param) {
     text +=
         L"\nUse them? (No: asked again in a few days. Turn off \"Learn "
         L"weights\" in the mod settings to stop this.)";
-    if (MessageBox(nullptr, text.c_str(), L"Tile Windows",
+    if (MessageBox(nullptr, text.c_str(), L"Mosaik",
                    MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2 |
                        MB_SETFOREGROUND) != IDYES) {
         return 0;
@@ -2223,7 +2226,7 @@ void MaybeAskSuggestions(const Settings& settings) {
 
 DWORD WINAPI ShowHotkeyProblem(void* param) {
     std::unique_ptr<std::wstring> text((std::wstring*)param);
-    MessageBox(nullptr, text->c_str(), L"Tile Windows",
+    MessageBox(nullptr, text->c_str(), L"Mosaik",
                MB_ICONWARNING | MB_SETFOREGROUND);
     return 0;
 }

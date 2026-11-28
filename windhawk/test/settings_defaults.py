@@ -1,6 +1,6 @@
 # Writes the default settings of the mod as "name<TAB>value" lines, the way
 # Windhawk names them (e.g. weights[0].apps[2]), for the test harness.
-# Usage: python settings_defaults.py ../tile-windows.wh.cpp settings.txt
+# Usage: python settings_defaults.py ../mosaik.wh.cpp settings.txt
 import re
 import sys
 

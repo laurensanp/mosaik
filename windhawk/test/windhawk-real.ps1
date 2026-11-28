@@ -1,7 +1,7 @@
 # Installs the real Windhawk (latest release, incl. 2.0 alpha), installs the mod with
 # windhawk-cli from the local source, then presses the real hotkeys and takes screenshots.
 # Prints a lot on purpose: it's also how we learn where Windhawk keeps things.
-param([string]$Mod = "$PSScriptRoot\..\tile-windows.wh.cpp", [string]$Out = "$PSScriptRoot\screenshots-windhawk")
+param([string]$Mod = "$PSScriptRoot\..\mosaik.wh.cpp", [string]$Out = "$PSScriptRoot\screenshots-windhawk")
 $ErrorActionPreference = 'Stop'
 $Mod = (Resolve-Path $Mod).Path
 New-Item -ItemType Directory -Force $Out | Out-Null
@@ -79,7 +79,7 @@ if ($LASTEXITCODE) { throw "source meta --strict failed ($LASTEXITCODE)" }
 & $cli.FullName --yes mod install --file $Mod --strict
 if ($LASTEXITCODE) { throw "mod install failed ($LASTEXITCODE)" }
 & $cli.FullName mod list
-& $cli.FullName mod show tile-windows
+& $cli.FullName mod show mosaik
 Start-Sleep 5
 '=== processes ==='
 Get-CimInstance Win32_Process -Filter "Name like 'windhawk%'" | ForEach-Object { "$($_.ProcessId) $($_.Name) $($_.CommandLine)" }
@@ -126,9 +126,9 @@ if ([Tiler]::GetForegroundWindow() -ne $fg) { $failed += 'restoring moved the fo
 
 # --- 5. Settings change through Windhawk: new tile hotkey ---
 '=== settings ==='
-& $cli.FullName mod settings set local@tile-windows tileHotkey=Ctrl+Alt+T
+& $cli.FullName mod settings set local@mosaik tileHotkey=Ctrl+Alt+T
 if ($LASTEXITCODE) { $failed += "mod settings set failed ($LASTEXITCODE)" }
-& $cli.FullName mod settings get local@tile-windows | Select-Object -First 5
+& $cli.FullName mod settings get local@mosaik | Select-Object -First 5
 Start-Sleep 3
 "SendInput: $([Keys]::Press('T'))"
 Start-Sleep 3
@@ -155,7 +155,7 @@ public static class Display {
     "resolution 1920x1080: ChangeDisplaySettings = $([Display]::Set(1920, 1080))"
     Start-Sleep 3
     Get-Notepads | Select-Object -Skip 1 | ForEach-Object { [void][Tiler]::ShowWindow($_, 0) }   # one Notepad is enough
-    Start-Process msedge -ArgumentList '--no-first-run', '--no-default-browser-check', '--new-window', 'https://github.com/laurensanp/tile-windows'
+    Start-Process msedge -ArgumentList '--no-first-run', '--no-default-browser-check', '--new-window', 'https://github.com/laurensanp/mosaik'
     Start-Process explorer -ArgumentList "$env:ProgramFiles\Windhawk"
     Start-Process explorer -ArgumentList $env:USERPROFILE
     Start-Sleep 12

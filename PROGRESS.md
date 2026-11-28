@@ -136,13 +136,13 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   LastUsedTimeStop after it (desktop apps must still run) shares. Then it runs `Share-Guard.ps1 -App <name>`: shared monitor =
   the main one (Windows doesn't say which), the guard runs until the helper sets the named event `MosaikShareEnd` (record
   ended) or the helper is gone. The window rule stays first (it knows the monitor); one guard at a time. `MSTeams` (new
-  Teams' package) added to the StreamApps defaults. This covers Discord (incl. Go Live) and Teams, which the window rule missed.
+  Teams' package) added to the StreamApps defaults. This should cover Discord and Teams shares, which the window rule missed (Go Live not checked).
 - Verified: Test.ps1 (record names for a Discord path, MSTeams and ScreenSketch packages; capturing rule on fake values:
   started/stopped/never/equal times, not a stream app, desktop app not running, packaged app; one read-only `SharingApp` on the
   real registry); read-only run on this PC: 32 Discord records (WithoutBorder, NonPackaged) and ScreenSketch, all stopped, so
   no share now; dry run of `Share-Guard.ps1 -App Zoom` with the stub Tiler (private app = Brave, on the main monitor): moved
   to the other monitor, back after the event was set; event already set: ends at once, nothing moved.
-- Live test by hand: Update; WhatsApp on the main monitor; Discord screen share (any screen, also Go Live): within ~2-4 s
+- Live test by hand: Update; WhatsApp on the main monitor; Discord screen share (any screen; also try Go Live): within ~2-4 s
   WhatsApp moves to the second monitor; stop: it comes back. Same with new Teams. Close Discord during a share: guard ends.
 
 ### Rename to Mosaik: done (this repo), rest open
@@ -174,9 +174,21 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
 
 ## Windhawk mod
 
-The same five features as the PowerShell version (branch `feat/niche-ideas`, its PROGRESS.md has the specs and the user's decisions), in `windhawk/tile-windows.wh.cpp`. The mod is submitted as ramensoftware/windhawk-mods#7987 (open, from laurensanp/windhawk-mods branch `tile-windows`, file `mods/tile-windows.wh.cpp`): nothing gets pushed there without the user's OK.
+The same five features as the PowerShell version (branch `feat/niche-ideas`, its PROGRESS.md has the specs and the user's decisions), in `windhawk/mosaik.wh.cpp` (was `tile-windows.wh.cpp`, renamed below). The mod is submitted as ramensoftware/windhawk-mods#7987 (open, from laurensanp/windhawk-mods branch `tile-windows`, file `mods/tile-windows.wh.cpp`): nothing gets pushed there without the user's OK.
 
-Names chosen by the user (2026-11-28): tile-windows -> **Mosaik**, claude-github-panel -> **reposide**. Rename after the features are in.
+Names chosen by the user (2026-11-28): tile-windows -> **Mosaik**, claude-github-panel -> **reposide**.
+
+### Rename to Mosaik (done)
+
+- `git mv windhawk/tile-windows.wh.cpp windhawk/mosaik.wh.cpp`; `@id mosaik`, `@name Mosaik`, `@version 2.0` (5 features + new id:
+  Windhawk users install it as a new mod; the readme says to remove the old `tile-windows` mod, its settings and storage don't move
+  over), `@homepage` and the PowerShell-version link -> github.com/laurensanp/mosaik, readme title/text, preview window class
+  `MosaikPreview`, message box titles. Screenshot: `raw.githubusercontent.com/laurensanp/mosaik/95335922.../windhawk/screenshot.png`
+  (commit already on GitHub; the same URL under tile-windows answers 200 now, the mosaik one only after the repo rename, then
+  GitHub redirects the old one). Harness/stub `WH_MOD_ID`, harness include, settings_defaults.py, windhawk-real.ps1 (path, `mod show
+  mosaik`, `local@mosaik`), windhawk-ui.ps1 comments, CI paths. The C++ function `TileWindows` keeps its name (it's a verb).
+- Verified: compiles 64 + 32 bit (stub headers, -Wall -Werror) and with Windhawk's compile_flags.txt + real headers; harness
+  `layout`: all checks ok. Not run: harness `live`, windhawk-real.ps1 (they move real windows / install Windhawk).
 
 | # | Feature | Status |
 |---|---|---|

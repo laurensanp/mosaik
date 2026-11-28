@@ -1,5 +1,5 @@
 # Opens the Windhawk UI and takes screenshots: the home page with the installed mods,
-# the Tile Windows details page and its settings. Clicks through UI Automation.
+# the Mosaik details page and its settings. Clicks through UI Automation.
 # Run after windhawk-real.ps1 (Windhawk installed, mod installed).
 param([string]$Out = "$PSScriptRoot\screenshots-windhawk")
 $ErrorActionPreference = 'Stop'
@@ -66,7 +66,7 @@ $names = @($win.FindAll([System.Windows.Automation.TreeScope]::Descendants, [Sys
     ForEach-Object { $_.Current.Name } | Where-Object { $_ } | Select-Object -Unique -First 60)
 "UI elements: $($names -join ' | ')"
 
-# The only installed mod, so the first "Details" button is the Tile Windows card.
+# The only installed mod, so the first "Details" button is the Mosaik card.
 if (Click-Text 'Details') {
     Start-Sleep 6
     Save-Screen 'ui-2-mod-details'

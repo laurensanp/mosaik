@@ -3,7 +3,7 @@
 #pragma once
 #include <windows.h>
 
-#define WH_MOD_ID L"tile-windows"
+#define WH_MOD_ID L"mosaik"
 #define WH_MOD_VERSION L"1.0"
 #define Wh_Log(message, ...) Wh_Log_External(message, ##__VA_ARGS__)
 
