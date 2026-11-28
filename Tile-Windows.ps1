@@ -17,7 +17,7 @@ $z = 0; $unknown = New-Object System.Collections.ArrayList
 $items = @([Tiler]::AppWindows([uint32]$PID) | ForEach-Object { $app = Get-AppInfo $_ $cfg
     if ($app.Name -and -not $app.Known) { [void]$unknown.Add($app.Name) }
     $comfort = if (@($cfg.WideApps) -contains $app.Name) { 1280 } else { 800 }   # wide apps (videos, websites) prefer wide slots
-    if ($app.W -gt 0) { [pscustomobject]@{ H = $_; W = $app.W; Z = $z; Solo = @($cfg.MainScreenApps) -contains $app.Name; MinW = 0; MinH = 0; ComfortW = $comfort } }; $z++ })
+    if ($app.W -gt 0) { [pscustomobject]@{ H = $_; Name = $app.Name; W = $app.W; Z = $z; Solo = @($cfg.MainScreenApps) -contains $app.Name; MinW = 0; MinH = 0; ComfortW = $comfort } }; $z++ })
 
 # Reminder: open apps without a weight go into "New" in settings.json and a notification asks you to sort them.
 $pending = @(@($cfg.New) + @($unknown) | Where-Object { $_ -and -not $cfg.Weights.ContainsKey($_) } | Sort-Object -Unique)
@@ -34,7 +34,7 @@ if ($pending.Count) {
 if ($items.Count -eq 0) { return }
 # Most-used first; ties keep z-order (PS 5.1 Sort-Object isn't stable, hence Z).
 $items = @($items | Sort-Object -Property @{ e = 'W'; Descending = $true }, @{ e = 'Z' })
-$groups = Get-MonitorGroups $items $screens.Count
+$groups = Get-MonitorGroups $items $screens.Count $cfg.Pairs
 
 # Each press picks another good layout at random (columns, rows, mirrored...), never the one shown last on that monitor.
 $lastFile = Join-Path $env:TEMP 'tile-windows-last.txt'
@@ -51,7 +51,7 @@ for ($m = 0; $m -lt $screens.Count; $m++) {
     for ($pass = 0; $pass -lt 8 -and $g.Count; $pass++) {
         $layout = Get-BestLayout ([double[]]@($g | ForEach-Object { $_.W })) ([int[]]@($g | ForEach-Object { $_.MinW })) ([int[]]@($g | ForEach-Object { $_.MinH })) `
             ($a.X + $h) ($a.Y + $h) ($a.Width - $gap) ($a.Height - $gap) ($a.X -lt $mainX) $gap $minW $minH `
-            ([int[]]@($g | ForEach-Object { [int]($_.ComfortW * $sc) })) $comfortH $seed $avoid
+            ([int[]]@($g | ForEach-Object { [int]($_.ComfortW * $sc) })) $comfortH $seed $avoid (Get-PairIndexes $g $cfg.Pairs)
         $sigs[$m] = $layout.Sig
         while ($g.Count -gt $layout.Count) { [Tiler]::Minimize($g[$g.Count - 1].H); $g.RemoveAt($g.Count - 1) }
         $again = $false

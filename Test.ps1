@@ -67,4 +67,30 @@ if (@(Get-WeightSuggestions @{ 'javaw' = 99999; 'Code' = 50000 } $w | Where-Obje
 $text = Set-Weights ([IO.File]::ReadAllText("$PSScriptRoot\settings.default.json")) @{ 'Code' = 5.0; 'chrome' = 3.0; 'x y' = 2.5; 'javaw' = 0.0 }
 $tmp = [IO.Path]::GetTempFileName(); try { [IO.File]::WriteAllText($tmp, $text); $c = Read-TileSettings $tmp } finally { Remove-Item $tmp }
 if ($c.Weights['chrome'] -ne 3 -or $c.Weights['x y'] -ne 2.5 -or $c.Weights.Count -ne 4 -or $text -notmatch '"5": \["Code"\],\s+"3": \["chrome"\]') { throw "Weights not rewritten: $text" }
+# Pairs: same monitor, right after the more important app, and touching slots in every random layout.
+$pairs = @(, @('Code', 'WindowsTerminal'))
+$it = @(@('Code', 5), @('chrome', 5), @('Spotify', 2), @('WindowsTerminal', 2), @('Discord', 2.5)) | ForEach-Object { [pscustomobject]@{ Name = $_[0]; W = $_[1] } }
+$it = @($it | Sort-Object { - $_.W })
+$g = Get-MonitorGroups $it 2 $pairs
+$n = @($g[0] | ForEach-Object { $_.Name }); if ($g[0].Count -ne 3 -or $n[[array]::IndexOf($n, 'Code') + 1] -ne 'WindowsTerminal' -or $g[1].Count -ne 2) { throw "pair partner should follow Code to the main monitor: $($g[0].Name)" }
+if ((Get-PairIndexes $g[0] $pairs) -join ',' -ne [array]::IndexOf($n, 'Code') -or (Get-PairIndexes $g[1] $pairs).Count) { throw "pair indexes wrong" }
+if (-not (Test-Pair $pairs 'windowsterminal' 'code') -or (Test-Pair $pairs 'Code' 'chrome')) { throw "Test-Pair wrong" }
+$apart = 0
+foreach ($s in 1..30) {
+    $free = Get-BestLayout ([double[]]@(1, 1, 1, 1, 1, 1)) @() @() 0 0 1896 1014 $false 12 500 300 @() 600 $s ''
+    if (-not (Test-Touch $free.Slots[1] $free.Slots[2])) { $apart++ }
+    $L = Get-BestLayout ([double[]]@(1, 1, 1, 1, 1, 1)) @() @() 0 0 1896 1014 $false 12 500 300 @() 600 $s '' @(1)
+    Assert-Layout $L 6 "pair seed $s"; if ($L.Count -ne $free.Count -or -not (Test-Touch $L.Slots[1] $L.Slots[2])) { throw "paired apps 1 and 2 should touch (seed $s)" }
+}
+if (-not $apart) { throw "test is too weak: without the pair, 1 and 2 always touch" }
+$L = Get-BestLayout ([double[]]@(5, 4, 3)) @() @() 0 0 1896 1014 $false 12 500 300 @() 600 0 '' @(0); if (-not (Test-Touch $L.Slots[0] $L.Slots[1])) { throw "pair with seed 0" }
+$sw = @{ 'Code|WindowsTerminal' = 50; 'Code|chrome' = 80; 'Discord|Spotify' = 5 }
+$ps = @(Get-PairSuggestions $sw $pairs); if ($ps.Count -ne 1 -or $ps[0][0] -ne 'Code' -or $ps[0][1] -ne 'chrome') { throw "pair suggestions wrong: $($ps | % { $_ -join '+' })" }
+$text = [IO.File]::ReadAllText("$PSScriptRoot\settings.default.json")
+foreach ($t in @((Set-Pairs $text (@($pairs) + $ps)), (Set-Pairs ($text -replace '\s*"Pairs": \[\],', '') (@($pairs) + $ps)))) {
+    $tmp = [IO.Path]::GetTempFileName(); try { [IO.File]::WriteAllText($tmp, $t); $c = Read-TileSettings $tmp } finally { Remove-Item $tmp }
+    if (@($c.Pairs).Count -ne 2 -or -not (Test-Pair $c.Pairs 'chrome' 'code') -or -not (Test-Pair $c.Pairs 'Code' 'WindowsTerminal')) { throw "Pairs not written: $t" }
+    $t2 = Set-Pairs $t @(, @('a', 'b')); $tmp = [IO.Path]::GetTempFileName(); try { [IO.File]::WriteAllText($tmp, $t2); $c = Read-TileSettings $tmp } finally { Remove-Item $tmp }
+    if (@($c.Pairs).Count -ne 1 -or -not (Test-Pair $c.Pairs 'a' 'b')) { throw "one pair not read back: $(@($c.Pairs).Count)" }
+}
 "all tests ok"

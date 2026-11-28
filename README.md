@@ -8,6 +8,7 @@ Arranges all your open app windows across all monitors with one hotkey, sized by
 - **Respects apps' own minimum sizes** (Discord, Steam, Spotify can't get very small) and works them into the layout.
 - **Games are left alone** and **keep focus**: pressing the hotkey while in a game doesn't pull you out of it.
 - **Learns your weights:** the helper notes which app you are in while you use keyboard or mouse (not when idle, locked or in a fullscreen game/video; stays on your PC, 14 days). After 5 active hours, Start menu → **Tile Windows suggestions** shows better weights and applies them only if you say yes.
+- **Pairs stay together:** apps you list as a pair (say editor + terminal) always end up next to each other on the same monitor.
 - **Reminds you about new apps:** apps it doesn't know yet are listed in `settings.json` with a notification, so you can give them a weight.
 - Works with any number of monitors, resolutions and mixed display scaling.
 
@@ -41,6 +42,7 @@ Run the install command and choose **Settings**, or edit `settings.json` directl
 | `Weights` | Process names (Task Manager → Details, without `.exe`) grouped by how much you use them. |
 | `WideApps` | Apps that need width (videos, websites). They get wide slots (~1280 px) instead of narrow columns when possible. |
 | `MainScreenApps` | Apps that get the whole main monitor to themselves when open; everything else moves to the other monitors. Optional. |
+| `Pairs` | Apps that belong together, e.g. `[["Code", "WindowsTerminal"]]`: same monitor, side by side or stacked, touching. Tile Windows suggestions proposes the apps you switch between most. |
 | `AtSignIn` | After you sign in, apps open at a plain default size until you press the tile hotkey. `Maximized` apps open maximized instead, `Minimized` apps stay minimized. Optional. |
 | `GameFolders` | Anything started from these folders counts as a game and is never touched. |
 

@@ -11,7 +11,7 @@ User's decisions (2026-11-28). Rename and new GitHub presentation come later, af
 | 2 | Preview: holding the tile hotkey shows the layout (outlines on every monitor), releasing arranges. Esc while holding cancels | todo |
 | 3 | Screen-share guard: when a streaming/call app shares a screen (Discord, Teams, Zoom, Slack huddles, Google Meet in the browser, OBS, etc.), private apps (WhatsApp, Telegram, Signal, Discord chat when not the one sharing, Outlook...) move off the shared monitor; old layout comes back after. Lists `StreamApps` and `PrivateApps` in settings.json with defaults | todo |
 | 4 | Dock memory: when the number/arrangement of monitors changes (dock/undock), re-arrange automatically, or restore the last layout used with that monitor set | todo |
-| 5 | Pairs: apps that belong together stay side by side. User asked how it is decided: `Pairs` list in settings.json, plus suggestions from the usage tracker (apps you switch between most often) | todo |
+| 5 | Pairs: apps that belong together stay side by side. User asked how it is decided: `Pairs` list in settings.json, plus suggestions from the usage tracker (apps you switch between most often) | done, live test open (see below) |
 
 Checks after every feature: `powershell -NoProfile -ExecutionPolicy Bypass -File Test.ps1`, and a compile of Hotkeys.cs exactly
 like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindowsHotkeys.exe -OutputType WindowsApplication`) plus
@@ -35,6 +35,21 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   mouse (not while idle > 1 min, locked, or in a fullscreen game). After 5 h open the Start-menu entry, answer n (nothing
   changes), then y (Weights rewritten; Test.ps1 still passes).
 - Left out: no toast when suggestions are ready (you open the Start-menu entry yourself).
+
+## 5. Pairs: done, live test open
+
+- `Pairs` in settings (default `[]`; an older settings.json without it gets the default via Read-TileSettings).
+- `Get-MonitorGroups`: the less important app of a pair moves to the monitor of the more important one, right after it in the
+  order (so a weight-2 terminal paired with Code goes to the main monitor). Skipped when either is a MainScreenApp.
+- `Get-BestLayout $together`: index i means slots i and i+1 must share an edge; layouts where they don't are skipped. If that
+  would show fewer apps than without the pair, the layout without the constraint is used (pairs never cost a visible app).
+  Chains (A+B and A+C) only keep the last-added partner next to A.
+- Suggestions: Suggest-Weights.ps1 lists up to 3 app pairs you switched between at least 20 times (helper's switch counts)
+  that aren't pairs yet; `y` adds them (`Set-Pairs`, also inserts the key into an old settings.json).
+- Verified: Test.ps1 (monitor/order, pair indexes, 30 random 6-app layouts touch while without the pair they don't always,
+  seed 0, pair suggestions, Set-Pairs with and without an existing key read back, a single pair read back from JSON).
+- Live test by hand: set `"Pairs": [["Code", "WindowsTerminal"]]` (or two apps you have open), open both plus 3-4 others,
+  press the tile hotkey several times: the two always touch on the same monitor.
 
 ## Notes
 
