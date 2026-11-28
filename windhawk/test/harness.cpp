@@ -404,6 +404,48 @@ static void TestPairs() {
           "no pair suggestions before 5 active hours");
 }
 
+// The preview shows exactly what the release applies (first pass, same seed),
+// in the preview window's coordinates (a second monitor at x 1920).
+static void TestPreview() {
+    MonitorPlan mp;
+    mp.work = {1920, 0, 3840, 1032};
+    mp.half = 6;
+    for (int i = 0; i < 12; i++) {
+        Item it;
+        it.hwnd = (HWND)(INT_PTR)(i + 1);
+        it.w = i < 2 ? 5 : 1;
+        it.name = L"app" + std::to_wstring(i);
+        mp.items.push_back(it);
+    }
+    LayoutRequest& r = mp.req;
+    r.x = 1926;
+    r.y = 6;
+    r.width = 1908;
+    r.height = 1020;
+    r.gap = 12;
+    r.minW = 500;
+    r.minH = 300;
+    r.seed = 42;
+    SetApps(r, mp.items, 1);
+    PreviewData p = GetPreview(mp);
+
+    LayoutRequest again = mp.req;
+    SetApps(again, mp.items, 1);
+    Layout L = GetBestLayout(again);
+    bool same = (int)p.tiles.size() == L.count;
+    for (int i = 0; same && i < L.count; i++) {
+        const Slot& s = L.slots[i];
+        RECT want = {s[0] + 6 - 1920, s[1] + 6, s[0] + s[2] - 6 - 1920,
+                     s[1] + s[3] - 6};
+        same = EqualRect(&p.tiles[i].rect, &want) &&
+               p.tiles[i].label == mp.items[i].name;
+    }
+    CHECK(same, "preview tiles = the slots the release applies");
+    CHECK(L.count < 12 && p.minimized.starts_with(
+                              L"app" + std::to_wstring(L.count)),
+          "preview lists the apps that will be minimized");
+}
+
 // ---- live test with real windows and hotkeys ----
 static void PressHotkey(WORD key) {
     INPUT in[6] = {};
@@ -601,6 +643,7 @@ int wmain(int argc, wchar_t** argv) {
         TestLayout();
         TestUsage();
         TestPairs();
+        TestPreview();
     } else {
         CreateDirectory(L"screenshots", nullptr);
         TestLive();

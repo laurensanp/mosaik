@@ -9,7 +9,7 @@ Names chosen by the user (2026-11-28): tile-windows -> **Mosaik**, claude-github
 | # | Feature | Status |
 |---|---|---|
 | 1 | Learned weights (active time only, GetLastInputInfo; suggestions after enough data, applied only on confirm) | done (harness: storage round trip, suggestion math, accepted weights override, setting off; compiles 64/32 bit + real Windhawk headers). Live test open |
-| 2 | Hold the hotkey = preview, release = arrange, Esc = cancel | todo |
+| 2 | Hold the hotkey = preview, release = arrange, Esc = cancel | done (harness: preview tiles = slots of the first apply pass incl. monitor offset, minimized list; compiles). Live test open (window drawing, key polling) |
 | 3 | Screen-share guard (StreamApps / PrivateApps) | todo |
 | 4 | Dock memory (monitor set changes) | todo |
 | 5 | Pairs (setting + suggestions from switch counts) | done (harness: setting parse, accepted pairs, monitor groups, shared edge over 3 cases x 21 seeds, suggestions; compiles). Live test open |
@@ -34,3 +34,11 @@ Names chosen by the user (2026-11-28): tile-windows -> **Mosaik**, claude-github
 - Suggestions: switch counts from the tracker (feature 1), after 5 active hours, pairs with 50+ switches in 14 days, most first, at most 3, each app once, none that already has a partner or weight 0. Asked in the same Yes/No box as the weights.
 - Harness also prints failing check names right now (`%ls`; `%s` printed only the first letter with this compiler).
 - Test by hand: set Pairs to `Code + Spotify` (or two apps you have open, one weight 3+, one below), two monitors: Ctrl+Alt+W puts both on the main monitor, touching; press a few times: always touching. With one monitor and many apps: still touching unless that would minimize another app.
+
+## 2. Preview (done)
+
+- `TileWindows` split into `PlanTiling` (windows, weights, monitor groups, random seed per monitor; moves nothing) and `ApplyTiling` (undo snapshot, placement passes, minimizing). The preview draws `GetBestLayout` of the same request, which is exactly the first apply pass; later passes only differ if an app refuses its slot size (as before) or a window closed while holding.
+- Hotkey: WM_HOTKEY (key down) makes the plan and starts a 30 ms thread timer that polls `GetAsyncKeyState`: key up before 300 ms = tap = apply at once; still held at 300 ms = preview; key up = apply the plan; Esc = cancel (no undo snapshot, no layout memory change); 20 s cap cancels. Restore hotkey while holding cancels first.
+- Preview: one window per monitor work area, `WS_EX_LAYERED | TRANSPARENT | TOPMOST | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` -> HTTRANSPARENT, colour key black + 80% alpha: dark tiles with a blue edge and the process name, a "Minimized: ..." strip at the bottom. Drawn with GDI (`-lgdi32` added to `@compilerOptions`). The message loop now dispatches window messages.
+- Limits: Esc also reaches the app in front (with Ctrl+Alt held, rarely does anything). If the foreground app runs as admin, `GetAsyncKeyState` might not see the key; then it acts like a tap (old behaviour). The suggestions question after a held press may open behind other windows (the foreground right from the hotkey can expire while holding).
+- Test by hand: tap Ctrl+Alt+W: arranges at once, as before. Hold it: after ~0.3 s outlines with app names on every monitor, clicks go through, focus stays; let go: windows land exactly in the outlines. Hold, press Esc, let go: nothing moves, outlines gone. Hold over a fullscreen game: game keeps focus. Mixed scaling: outlines and text sized right on each monitor.

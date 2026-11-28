@@ -7,7 +7,7 @@
 // @github          https://github.com/laurensanp
 // @homepage        https://github.com/laurensanp/tile-windows
 // @include         windhawk.exe
-// @compilerOptions -ldwmapi -lshell32
+// @compilerOptions -ldwmapi -lshell32 -lgdi32
 // @license         MIT
 // ==/WindhawkMod==
 
@@ -34,6 +34,10 @@ monitor](https://raw.githubusercontent.com/laurensanp/tile-windows/95335922cbbcc
   are minimized.
 * **Respects apps' own minimum sizes** (Discord, Steam, Spotify can't get very
   small) and works them into the layout.
+* **Preview:** hold Ctrl+Alt+W to see the layout first: outlines with app
+  names on every monitor (and which apps would be minimized). Let go to
+  arrange exactly that, press Esc while holding to cancel. A quick press
+  arranges at once.
 * **Real undo:** Ctrl+Alt+R puts each window back exactly as it was before the
   first Ctrl+Alt+W: size, position, maximized or minimized. Trying several
   layouts in a row doesn't lose that.
@@ -1252,11 +1256,30 @@ void SaveForUndo(const std::vector<Item>& items) {
     }
 }
 
-void TileWindows(const Settings& settings) {
-    HWND focus = GetForegroundWindow();
+// One monitor's part of a tiling: its apps (most important first) and the
+// layout request, with the random seed already picked.
+struct MonitorPlan {
+    RECT work;
+    std::vector<Item> items;
+    LayoutRequest req;
+    double scale = 1;
+    // Half the gap: windows sit inside their slots by this much.
+    int half = 0;
+};
+
+struct TilePlan {
+    HWND focus = nullptr;
+    std::vector<MonitorPlan> monitors;
+};
+
+// Works out the tiling without moving anything (the preview shows it, the
+// release applies it). No monitors = nothing to tile.
+TilePlan PlanTiling(const Settings& settings) {
+    TilePlan plan;
+    plan.focus = GetForegroundWindow();
     std::vector<Screen> screens = GetScreens();
     if (screens.empty()) {
-        return;
+        return plan;
     }
 
     // Weigh each open window; weight 0 and anything from a game folder is left
@@ -1276,45 +1299,65 @@ void TileWindows(const Settings& settings) {
         items.push_back(item);
     }
     if (items.empty()) {
-        return;
+        return plan;
     }
     std::stable_sort(items.begin(), items.end(),
                      [](const Item& a, const Item& b) { return a.w > b.w; });
     LinkPairs(items, settings.partners);
-    SaveForUndo(items);
 
     auto groups = GetMonitorGroups(items, (int)screens.size());
     g_lastSigs.resize(screens.size());
     std::uniform_int_distribution<unsigned> seedDist(1, INT_MAX);
 
     for (size_t m = 0; m < screens.size(); m++) {
-        auto& g = groups[m];
-        const RECT& a = screens[m].work;
-        int areaW = a.right - a.left;
-        int areaH = a.bottom - a.top;
+        MonitorPlan mp;
+        mp.work = screens[m].work;
+        mp.items = std::move(groups[m]);
+        const RECT& a = mp.work;
         // Sizes in settings are at 100% scaling; this monitor may be scaled.
-        double scale = GetMonitorScale(screens[m].monitor);
-        int half = (int)std::lround(settings.gap * scale) / 2;
-        int gap = 2 * half;
-
-        LayoutRequest req;
-        req.x = a.left + half;
-        req.y = a.top + half;
-        req.width = areaW - gap;
-        req.height = areaH - gap;
+        mp.scale = GetMonitorScale(screens[m].monitor);
+        mp.half = (int)std::lround(settings.gap * mp.scale) / 2;
+        int gap = 2 * mp.half;
+        LayoutRequest& req = mp.req;
+        req.x = a.left + mp.half;
+        req.y = a.top + mp.half;
+        req.width = a.right - a.left - gap;
+        req.height = a.bottom - a.top - gap;
         req.gap = gap;
-        req.minW = (int)std::lround(settings.minWidth * scale);
-        req.minH = (int)std::lround(settings.minHeight * scale);
-        req.comfortH = (int)std::lround(600 * scale);
+        req.minW = (int)std::lround(settings.minWidth * mp.scale);
+        req.minH = (int)std::lround(settings.minHeight * mp.scale);
+        req.comfortH = (int)std::lround(600 * mp.scale);
         req.seed = seedDist(g_rng);
         req.avoid = g_lastSigs[m];
+        SetApps(req, mp.items, mp.scale);
+        plan.monitors.push_back(std::move(mp));
+    }
+    return plan;
+}
 
-        // Apps that don't fit readably are minimized (least important first).
-        // If an app refuses to get as small as its slot, its real size is
-        // remembered and the layout is worked out again.
+// Moves the windows as planned. Apps that don't fit readably are minimized
+// (least important first). If an app refuses to get as small as its slot, its
+// real size is remembered and the layout is worked out again.
+void ApplyTiling(TilePlan& plan) {
+    std::vector<Item> all;
+    for (auto& mp : plan.monitors) {
+        // Closed since the plan was made.
+        std::erase_if(mp.items, [](const Item& it) {
+            return !IsWindow(it.hwnd);
+        });
+        all.insert(all.end(), mp.items.begin(), mp.items.end());
+    }
+    SaveForUndo(all);
+    g_lastSigs.resize(plan.monitors.size());
+
+    for (size_t m = 0; m < plan.monitors.size(); m++) {
+        auto& g = plan.monitors[m].items;
+        LayoutRequest& req = plan.monitors[m].req;
+        int half = plan.monitors[m].half;
+        int gap = 2 * half;
         size_t count = 0;
         for (int pass = 0; pass < 8 && !g.empty(); pass++) {
-            SetApps(req, g, scale);
+            SetApps(req, g, plan.monitors[m].scale);
             Layout layout = GetBestLayout(req);
             g_lastSigs[m] = layout.sig;
             count = std::min((size_t)layout.count, g.size());
@@ -1358,7 +1401,12 @@ void TileWindows(const Settings& settings) {
         }
     }
 
-    Refocus(focus);
+    Refocus(plan.focus);
+}
+
+void TileWindows(const Settings& settings) {
+    TilePlan plan = PlanTiling(settings);
+    ApplyTiling(plan);
 }
 
 // Undoes the tiling: puts every tiled window back to the size, position and
@@ -1390,6 +1438,148 @@ void RestoreWindows() {
     }
     g_undo.clear();
     Refocus(focus);
+}
+
+////////////////////////////////////////////////////////////////////////////////
+// Preview (while the tile hotkey is held)
+
+struct PreviewTile {
+    // In the preview window (= the monitor's work area).
+    RECT rect;
+    std::wstring label;
+};
+
+struct PreviewData {
+    std::vector<PreviewTile> tiles;
+    // Apps that will be minimized.
+    std::wstring minimized;
+    double scale = 1;
+};
+
+// What the plan will do on one monitor: the first pass of ApplyTiling (same
+// request and seed, so the same layout).
+PreviewData GetPreview(const MonitorPlan& mp) {
+    PreviewData data;
+    data.scale = mp.scale;
+    if (mp.items.empty()) {
+        return data;
+    }
+    Layout layout = GetBestLayout(mp.req);
+    int gap = 2 * mp.half;
+    size_t count = std::min((size_t)layout.count, mp.items.size());
+    for (size_t j = 0; j < count; j++) {
+        const Slot& s = layout.slots[j];
+        int x = s[0] + mp.half - mp.work.left;
+        int y = s[1] + mp.half - mp.work.top;
+        data.tiles.push_back(
+            {{x, y, x + s[2] - gap, y + s[3] - gap}, mp.items[j].name});
+    }
+    for (size_t j = count; j < mp.items.size(); j++) {
+        data.minimized += (data.minimized.empty() ? L"" : L", ") +
+                          mp.items[j].name;
+    }
+    return data;
+}
+
+// Preview window -> what it shows.
+std::map<HWND, PreviewData> g_previews;
+
+constexpr COLORREF kPreviewKey = RGB(0, 0, 0);
+
+LRESULT CALLBACK PreviewProc(HWND hwnd, UINT msg, WPARAM wParam,
+                             LPARAM lParam) {
+    if (msg == WM_NCHITTEST) {
+        return HTTRANSPARENT;
+    }
+    if (msg != WM_PAINT) {
+        return DefWindowProc(hwnd, msg, wParam, lParam);
+    }
+    PAINTSTRUCT ps;
+    HDC dc = BeginPaint(hwnd, &ps);
+    RECT client;
+    GetClientRect(hwnd, &client);
+    HBRUSH key = CreateSolidBrush(kPreviewKey);
+    FillRect(dc, &client, key);
+    DeleteObject(key);
+    auto it = g_previews.find(hwnd);
+    if (it != g_previews.end()) {
+        const PreviewData& data = it->second;
+        int border = std::max(2, (int)std::lround(4 * data.scale));
+        HFONT font = CreateFont(-(int)std::lround(22 * data.scale), 0, 0, 0,
+                                FW_SEMIBOLD, FALSE, FALSE, FALSE,
+                                DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0,
+                                L"Segoe UI");
+        HGDIOBJ oldFont = SelectObject(dc, font);
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(240, 244, 250));
+        HBRUSH fill = CreateSolidBrush(RGB(22, 27, 36));
+        HBRUSH edge = CreateSolidBrush(RGB(64, 156, 255));
+        for (const auto& tile : data.tiles) {
+            RECT r = tile.rect;
+            FillRect(dc, &r, edge);
+            InflateRect(&r, -border, -border);
+            FillRect(dc, &r, fill);
+            DrawText(dc, tile.label.c_str(), -1, &r,
+                     DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+        if (!data.minimized.empty()) {
+            std::wstring text = L"Minimized: " + data.minimized;
+            RECT r = client;
+            r.top = r.bottom - (int)std::lround(48 * data.scale);
+            FillRect(dc, &r, fill);
+            DrawText(dc, text.c_str(), -1, &r,
+                     DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+        }
+        DeleteObject(fill);
+        DeleteObject(edge);
+        SelectObject(dc, oldFont);
+        DeleteObject(font);
+    }
+    EndPaint(hwnd, &ps);
+    return 0;
+}
+
+// One click-through, topmost, half-transparent window per monitor with the
+// planned slots and app names. Never takes the focus.
+void ShowPreview(const TilePlan& plan) {
+    static const wchar_t* kClass = L"TileWindowsPreview";
+    static bool registered = [] {
+        WNDCLASS wc{};
+        wc.lpfnWndProc = PreviewProc;
+        GetModuleHandleEx(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                              GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+                          (LPCWSTR)PreviewProc, &wc.hInstance);
+        wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
+        wc.lpszClassName = kClass;
+        return RegisterClass(&wc) != 0;
+    }();
+    if (!registered) {
+        return;
+    }
+    for (const auto& mp : plan.monitors) {
+        const RECT& a = mp.work;
+        HWND hwnd = CreateWindowEx(
+            WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOPMOST |
+                WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
+            kClass, L"", WS_POPUP, a.left, a.top, a.right - a.left,
+            a.bottom - a.top, nullptr, nullptr, nullptr, nullptr);
+        if (!hwnd) {
+            continue;
+        }
+        g_previews[hwnd] = GetPreview(mp);
+        // Black is see-through, the rest 80% opaque.
+        SetLayeredWindowAttributes(hwnd, kPreviewKey, 204,
+                                   LWA_COLORKEY | LWA_ALPHA);
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        UpdateWindow(hwnd);
+    }
+}
+
+void HidePreview() {
+    for (const auto& [hwnd, data] : g_previews) {
+        DestroyWindow(hwnd);
+    }
+    g_previews.clear();
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -1520,6 +1710,9 @@ enum {
 };
 
 constexpr UINT kMsgReloadSettings = WM_APP + 1;
+
+// The tile hotkey's key (to see when it's released), 0 = none.
+UINT g_tileVk;
 
 std::mutex g_settingsMutex;
 std::shared_ptr<Settings> g_settings;
@@ -1667,6 +1860,7 @@ void RegisterHotkeys(const Settings& settings) {
             }
         }
     }
+    g_tileVk = tileVk;
     if (problems.empty()) {
         return;
     }
@@ -1684,6 +1878,57 @@ void RegisterHotkeys(const Settings& settings) {
     }
 }
 
+// The tile hotkey acts on release: a quick tap tiles at once, holding it
+// shows the plan made at the press (after kHoldMs), releasing applies exactly
+// that plan, Esc while holding cancels.
+constexpr DWORD kHoldMs = 300;
+
+struct Hold {
+    TilePlan plan;
+    DWORD start = 0;
+    // Polls the keys while held; 0 = not held.
+    UINT_PTR timer = 0;
+    bool shown = false;
+};
+Hold g_hold;
+
+void EndHold(bool apply) {
+    KillTimer(nullptr, g_hold.timer);
+    g_hold.timer = 0;
+    HidePreview();
+    if (apply) {
+        ApplyTiling(g_hold.plan);
+        MaybeAskSuggestions(*GetSettings());
+    }
+    g_hold.plan = {};
+}
+
+void OnTileHotkey() {
+    if (g_hold.timer) {
+        return;
+    }
+    g_hold.plan = PlanTiling(*GetSettings());
+    g_hold.start = GetTickCount();
+    g_hold.shown = false;
+    g_hold.timer = SetTimer(nullptr, 0, 30, nullptr);
+    if (!g_hold.timer) {
+        EndHold(true);
+    }
+}
+
+void OnHoldTimer() {
+    DWORD held = GetTickCount() - g_hold.start;
+    // 20 s: a key that never reads as released (shouldn't happen) cancels.
+    if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) || held > 20000) {
+        EndHold(false);
+    } else if (!(GetAsyncKeyState(g_tileVk) & 0x8000)) {
+        EndHold(true);
+    } else if (!g_hold.shown && held >= kHoldMs) {
+        ShowPreview(g_hold.plan);
+        g_hold.shown = true;
+    }
+}
+
 // No DPI setup needed: the tool process (windhawk.exe in Windhawk 1.7,
 // windhawk-mod.exe in 2.0) is per-monitor DPI aware, so all sizes are real
 // pixels on every monitor.
@@ -1697,17 +1942,26 @@ DWORD WINAPI HotkeyThread(void* readyEvent) {
     UINT_PTR tick = SetTimer(nullptr, 0, kTickMs, nullptr);
 
     while (GetMessage(&msg, nullptr, 0, 0) > 0) {
-        if (msg.message == WM_TIMER && msg.wParam == tick) {
+        if (msg.hwnd) {
+            // The preview windows.
+            DispatchMessage(&msg);
+        } else if (msg.message == WM_TIMER && msg.wParam == tick) {
             SampleUsage(*GetSettings());
+        } else if (msg.message == WM_TIMER && msg.wParam == g_hold.timer) {
+            OnHoldTimer();
         } else if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyTile) {
-            auto settings = GetSettings();
-            TileWindows(*settings);
-            MaybeAskSuggestions(*settings);
+            OnTileHotkey();
         } else if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyRestore) {
+            if (g_hold.timer) {
+                EndHold(false);
+            }
             RestoreWindows();
         } else if (msg.message == kMsgReloadSettings) {
             RegisterHotkeys(*GetSettings());
         }
+    }
+    if (g_hold.timer) {
+        EndHold(false);
     }
     KillTimer(nullptr, tick);
     SaveUsage();
