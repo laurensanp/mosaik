@@ -44,6 +44,11 @@ monitor](https://raw.githubusercontent.com/laurensanp/tile-windows/95335922cbbcc
 * **Games are left alone** and **keep focus**: pressing either hotkey while in
   a game doesn't pull you out of it.
 * Works with any number of monitors, resolutions and mixed display scaling.
+* **Dock memory:** plug a monitor in or out (docking) and, a few seconds
+  later, the windows are re-arranged: the last layout you used with exactly
+  those monitors comes back, or a new one if there is none yet. Only after
+  you used the tile hotkey since Windhawk started; can be turned off
+  (Follow monitor changes).
 
 ## How it differs from other tiling mods
 
@@ -189,6 +194,13 @@ Also available as a standalone PowerShell version:
     Apps that belong together, kept side by side on one monitor: two process
     names per entry, e.g. "Code + chrome". An app keeps its first pair. With
     Learn weights on, apps you often switch between are suggested too.
+- followMonitors: true
+  $name: Follow monitor changes
+  $description: >-
+    When monitors are plugged in or out (docking), re-arranges the windows once
+    things settle: the last layout used with that set of monitors comes back if
+    there is one, else a new one. Only after you used the tile hotkey since
+    Windhawk started.
 */
 // ==/WindhawkModSettings==
 
@@ -203,6 +215,7 @@ Also available as a standalone PowerShell version:
 #include <bit>
 #include <climits>
 #include <cmath>
+#include <cstdint>
 #include <cwctype>
 #include <limits>
 #include <map>
@@ -210,6 +223,7 @@ Also available as a standalone PowerShell version:
 #include <mutex>
 #include <random>
 #include <string>
+#include <tuple>
 #include <vector>
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -228,6 +242,7 @@ struct Settings {
     std::vector<std::wstring> mainScreenApps;
     std::vector<std::wstring> gameFolders;
     bool learnWeights = true;
+    bool followMonitors = true;
     // Both directions: "code" -> "chrome" and "chrome" -> "code".
     std::map<std::wstring, std::wstring> partners;
 };
@@ -370,6 +385,7 @@ std::shared_ptr<Settings> LoadSettings() {
     s->mainScreenApps = ReadListSetting(L"mainScreenApps");
     s->gameFolders = ReadListSetting(L"gameFolders");
     s->learnWeights = Wh_GetIntSetting(L"learnWeights") != 0;
+    s->followMonitors = Wh_GetIntSetting(L"followMonitors") != 0;
     if (s->learnWeights) {
         // Suggestions the user accepted.
         for (const auto& [app, weight] :
@@ -1023,6 +1039,95 @@ std::vector<std::pair<std::wstring, std::wstring>> SuggestPairs(
 }
 
 ////////////////////////////////////////////////////////////////////////////////
+// Monitor sets (no Windows calls)
+
+// The monitors' bounds, sorted: "0,0,1920,1080;1920,0,4480,1440".
+std::wstring MonitorSetKey(std::vector<RECT> bounds) {
+    std::sort(bounds.begin(), bounds.end(), [](const RECT& a, const RECT& b) {
+        return std::tie(a.left, a.top, a.right, a.bottom) <
+               std::tie(b.left, b.top, b.right, b.bottom);
+    });
+    std::wstring key;
+    for (const RECT& r : bounds) {
+        key += (key.empty() ? L"" : L";") + std::to_wstring(r.left) + L"," +
+               std::to_wstring(r.top) + L"," + std::to_wstring(r.right) +
+               L"," + std::to_wstring(r.bottom);
+    }
+    return key;
+}
+
+// Stored value name for a monitor set (FNV-1a of the key; the key itself is
+// stored inside, so a clash just means "not known").
+std::wstring LayoutValueName(const std::wstring& key) {
+    uint32_t hash = 2166136261u;
+    for (wchar_t c : key) {
+        hash = (hash ^ (uint32_t)c) * 16777619u;
+    }
+    WCHAR name[32];
+    swprintf_s(name, L"layout%08x", hash);
+    return name;
+}
+
+struct SavedWindow {
+    // Lowercase process name.
+    std::wstring name;
+    // The visible frame.
+    RECT rect;
+    bool minimized;
+};
+
+std::wstring SavedLayoutText(const std::wstring& key,
+                             const std::vector<SavedWindow>& windows) {
+    std::wstring text = L"set\t" + key + L"\n";
+    for (const auto& w : windows) {
+        text += L"win\t" + w.name + L"\t" + std::to_wstring(w.rect.left) +
+                L"\t" + std::to_wstring(w.rect.top) + L"\t" +
+                std::to_wstring(w.rect.right) + L"\t" +
+                std::to_wstring(w.rect.bottom) + L"\t" +
+                (w.minimized ? L"1" : L"0") + L"\n";
+    }
+    return text;
+}
+
+// Empty unless the text is a layout of exactly this monitor set.
+std::vector<SavedWindow> ParseSavedLayout(const std::wstring& text,
+                                          const std::wstring& key) {
+    std::vector<SavedWindow> windows;
+    auto lines = ParseLines(text);
+    if (lines.empty() || lines[0].size() != 2 || lines[0][0] != L"set" ||
+        lines[0][1] != key) {
+        return windows;
+    }
+    for (const auto& f : lines) {
+        if (f.size() == 7 && f[0] == L"win") {
+            windows.push_back({f[1],
+                               {_wtoi(f[2].c_str()), _wtoi(f[3].c_str()),
+                                _wtoi(f[4].c_str()), _wtoi(f[5].c_str())},
+                               f[6] == L"1"});
+        }
+    }
+    return windows;
+}
+
+// Which saved window each open window takes: the next unused one of the same
+// app, in order (-1 = none, it stays where it is).
+std::vector<int> MatchSaved(const std::vector<std::wstring>& names,
+                            const std::vector<SavedWindow>& saved) {
+    std::vector<int> match(names.size(), -1);
+    std::vector<bool> used(saved.size());
+    for (size_t i = 0; i < names.size(); i++) {
+        for (size_t j = 0; j < saved.size(); j++) {
+            if (!used[j] && saved[j].name == names[i]) {
+                used[j] = true;
+                match[i] = (int)j;
+                break;
+            }
+        }
+    }
+    return match;
+}
+
+////////////////////////////////////////////////////////////////////////////////
 // Windows
 
 // EnumWindows callback (CALLBACK: 32-bit Windows needs stdcall, which a
@@ -1231,6 +1336,14 @@ std::vector<Screen> GetScreens() {
     return screens;
 }
 
+std::wstring CurrentMonitorSetKey() {
+    std::vector<RECT> bounds;
+    for (const Screen& s : GetScreens()) {
+        bounds.push_back(s.bounds);
+    }
+    return MonitorSetKey(bounds);
+}
+
 ////////////////////////////////////////////////////////////////////////////////
 // Tile and restore
 
@@ -1241,6 +1354,9 @@ std::mt19937 g_rng{std::random_device{}()};
 // How each window looked before the first tiling, for the restore hotkey.
 // Tiling again (another layout) keeps what was saved first.
 std::map<HWND, WINDOWPLACEMENT> g_undo;
+
+// Tiled since the mod started: only then monitor changes re-arrange.
+bool g_tiledOnce = false;
 
 void SaveForUndo(const std::vector<Item>& items) {
     std::erase_if(g_undo,
@@ -1349,6 +1465,7 @@ void ApplyTiling(TilePlan& plan) {
     }
     SaveForUndo(all);
     g_lastSigs.resize(plan.monitors.size());
+    std::vector<SavedWindow> saved;
 
     for (size_t m = 0; m < plan.monitors.size(); m++) {
         auto& g = plan.monitors[m].items;
@@ -1399,14 +1516,91 @@ void ApplyTiling(TilePlan& plan) {
         for (size_t j = count; j < g.size(); j++) {
             ShowWindow(g[j].hwnd, SW_SHOWMINNOACTIVE);
         }
+        for (size_t j = 0; j < g.size(); j++) {
+            saved.push_back({g[j].name, GetVisibleRect(g[j].hwnd), j >= count});
+        }
     }
 
+    // The last layout of this monitor set, for when you dock here again.
+    std::wstring key = CurrentMonitorSetKey();
+    Wh_SetStringValue(LayoutValueName(key).c_str(),
+                      SavedLayoutText(key, saved).c_str());
+    g_tiledOnce = true;
     Refocus(plan.focus);
 }
 
 void TileWindows(const Settings& settings) {
     TilePlan plan = PlanTiling(settings);
     ApplyTiling(plan);
+}
+
+// Puts open windows where they were in a saved layout (by app, in order);
+// windows not in it stay where they are.
+void RestoreSavedLayout(const std::vector<SavedWindow>& saved,
+                        const Settings& settings) {
+    HWND focus = GetForegroundWindow();
+    std::vector<Item> items;
+    std::vector<std::wstring> names;
+    for (HWND hwnd : GetAppWindows()) {
+        AppInfo app = GetAppInfo(hwnd, settings);
+        if (app.w > 0) {
+            items.push_back({.hwnd = hwnd});
+            names.push_back(app.name);
+        }
+    }
+    SaveForUndo(items);
+    std::vector<int> match = MatchSaved(names, saved);
+    for (size_t i = 0; i < items.size(); i++) {
+        if (match[i] < 0) {
+            continue;
+        }
+        const SavedWindow& s = saved[match[i]];
+        if (s.minimized) {
+            ShowWindow(items[i].hwnd, SW_SHOWMINNOACTIVE);
+        } else {
+            PlaceWindow(items[i].hwnd, s.rect.left, s.rect.top,
+                        s.rect.right - s.rect.left, s.rect.bottom - s.rect.top);
+        }
+    }
+    Refocus(focus);
+}
+
+// Polled every 2 s. When the monitor set changes (docking, a monitor plugged
+// in or out) and stays the same for 4 s, re-arranges once: the last layout
+// used with that set if there is one, else a new tiling. Only if the tile
+// hotkey was used since the mod started.
+std::wstring g_monitorSet;
+std::wstring g_newMonitorSet;
+DWORD g_newMonitorSetSince;
+
+void CheckMonitorSet(const Settings& settings) {
+    std::wstring key = CurrentMonitorSetKey();
+    if (g_monitorSet.empty() || key == g_monitorSet) {
+        g_monitorSet = key;
+        g_newMonitorSet.clear();
+        return;
+    }
+    if (key != g_newMonitorSet) {
+        g_newMonitorSet = key;
+        g_newMonitorSetSince = GetTickCount();
+        return;
+    }
+    if (GetTickCount() - g_newMonitorSetSince < 4000) {
+        return;
+    }
+    g_monitorSet = key;
+    g_newMonitorSet.clear();
+    if (!settings.followMonitors || !g_tiledOnce) {
+        return;
+    }
+    auto saved = ParseSavedLayout(ReadValue(LayoutValueName(key).c_str()), key);
+    Wh_Log(L"Monitors changed to %s: %s", key.c_str(),
+           saved.empty() ? L"new tiling" : L"last layout");
+    if (saved.empty()) {
+        TileWindows(settings);
+    } else {
+        RestoreSavedLayout(saved, settings);
+    }
 }
 
 // Undoes the tiling: puts every tiled window back to the size, position and
@@ -1946,7 +2140,11 @@ DWORD WINAPI HotkeyThread(void* readyEvent) {
             // The preview windows.
             DispatchMessage(&msg);
         } else if (msg.message == WM_TIMER && msg.wParam == tick) {
-            SampleUsage(*GetSettings());
+            auto settings = GetSettings();
+            SampleUsage(*settings);
+            if (!g_hold.timer) {
+                CheckMonitorSet(*settings);
+            }
         } else if (msg.message == WM_TIMER && msg.wParam == g_hold.timer) {
             OnHoldTimer();
         } else if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyTile) {

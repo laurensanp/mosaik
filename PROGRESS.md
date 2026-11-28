@@ -11,7 +11,7 @@ Names chosen by the user (2026-11-28): tile-windows -> **Mosaik**, claude-github
 | 1 | Learned weights (active time only, GetLastInputInfo; suggestions after enough data, applied only on confirm) | done (harness: storage round trip, suggestion math, accepted weights override, setting off; compiles 64/32 bit + real Windhawk headers). Live test open |
 | 2 | Hold the hotkey = preview, release = arrange, Esc = cancel | done (harness: preview tiles = slots of the first apply pass incl. monitor offset, minimized list; compiles). Live test open (window drawing, key polling) |
 | 3 | Screen-share guard (StreamApps / PrivateApps) | todo |
-| 4 | Dock memory (monitor set changes) | todo |
+| 4 | Dock memory (monitor set changes) | done (harness: set key, value name, stored layout round trip + other set ignored, window matching; compiles). Live test open (real dock/undock) |
 | 5 | Pairs (setting + suggestions from switch counts) | done (harness: setting parse, accepted pairs, monitor groups, shared edge over 3 cases x 21 seeds, suggestions; compiles). Live test open |
 
 ## How it's built and checked (no live Windhawk test by agents)
@@ -42,3 +42,11 @@ Names chosen by the user (2026-11-28): tile-windows -> **Mosaik**, claude-github
 - Preview: one window per monitor work area, `WS_EX_LAYERED | TRANSPARENT | TOPMOST | TOOLWINDOW | NOACTIVATE`, `WM_NCHITTEST` -> HTTRANSPARENT, colour key black + 80% alpha: dark tiles with a blue edge and the process name, a "Minimized: ..." strip at the bottom. Drawn with GDI (`-lgdi32` added to `@compilerOptions`). The message loop now dispatches window messages.
 - Limits: Esc also reaches the app in front (with Ctrl+Alt held, rarely does anything). If the foreground app runs as admin, `GetAsyncKeyState` might not see the key; then it acts like a tap (old behaviour). The suggestions question after a held press may open behind other windows (the foreground right from the hotkey can expire while holding).
 - Test by hand: tap Ctrl+Alt+W: arranges at once, as before. Hold it: after ~0.3 s outlines with app names on every monitor, clicks go through, focus stays; let go: windows land exactly in the outlines. Hold, press Esc, let go: nothing moves, outlines gone. Hold over a fullscreen game: game keeps focus. Mixed scaling: outlines and text sized right on each monitor.
+
+## 4. Dock memory (done)
+
+- Polling instead of a hidden window for WM_DISPLAYCHANGE: the 2 s tick compares the monitor set key (sorted `rcMonitor` bounds, e.g. `-2560,-200,0,1240;0,0,1920,1080`, so resolution and arrangement changes count too). A new key has to stay the same for 4 s (settle), then it acts once.
+- Acts only if setting `followMonitors` (default on) and the tile hotkey was used since the mod started (so the mod still never moves windows for someone who never pressed it), and not while the tile hotkey is held.
+- Memory: every `ApplyTiling` stores the result for the current set as `layout<fnv32 of key>` (`set<TAB>key`, then `win<TAB>app<TAB>l<TAB>t<TAB>r<TAB>b<TAB>minimized`; the key inside guards against hash clashes). On a change: known set -> each open window takes the next saved place of its app (visible frame via PlaceWindow, or minimized); windows without a saved place stay; unknown set -> normal tiling (which then gets stored). Undo snapshot is taken first, so Ctrl+Alt+R still goes back to before.
+- "Last layout" = the last tiling on that set, not later manual moves.
+- Test by hand: two monitors, Ctrl+Alt+W. Unplug one (or undock): ~4-6 s later the windows are tiled on the remaining monitor. Ctrl+Alt+W once more there (to change it), plug back in: ~4-6 s later the two-monitor layout from before comes back (same apps in the same places). Turn "Follow monitor changes" off: nothing happens on plug/unplug. Restart Windhawk without pressing the hotkey: plug/unplug does nothing.

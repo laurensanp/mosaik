@@ -446,6 +446,43 @@ static void TestPreview() {
           "preview lists the apps that will be minimized");
 }
 
+// Dock memory: monitor set keys, stored layouts, matching windows to them.
+static void TestDock() {
+    RECT a = {0, 0, 1920, 1080};
+    RECT b = {-2560, -200, 0, 1240};
+    std::wstring key = MonitorSetKey({a, b});
+    CHECK(key == MonitorSetKey({b, a}) &&
+              key == L"-2560,-200,0,1240;0,0,1920,1080",
+          "monitor set key: sorted bounds, any order");
+    CHECK(LayoutValueName(key) == LayoutValueName(MonitorSetKey({b, a})) &&
+              LayoutValueName(key) != LayoutValueName(MonitorSetKey({a})) &&
+              LayoutValueName(key).size() == 14,
+          "one stored value per monitor set");
+
+    std::vector<SavedWindow> saved = {{L"code", {-2554, -194, -6, 1234}, false},
+                                      {L"chrome", {6, 6, 954, 1068}, false},
+                                      {L"chrome", {966, 6, 1914, 1068}, false},
+                                      {L"spotify", {0, 0, 0, 0}, true}};
+    auto back = ParseSavedLayout(SavedLayoutText(key, saved), key);
+    bool same = back.size() == saved.size();
+    for (size_t i = 0; same && i < saved.size(); i++) {
+        same = back[i].name == saved[i].name &&
+               EqualRect(&back[i].rect, &saved[i].rect) &&
+               back[i].minimized == saved[i].minimized;
+    }
+    CHECK(same, "saved layout survives storing");
+    CHECK(ParseSavedLayout(SavedLayoutText(key, saved), L"0,0,1920,1080")
+              .empty(),
+          "a layout of another monitor set is not used");
+    CHECK(ParseSavedLayout(L"", key).empty(), "no saved layout");
+
+    auto match =
+        MatchSaved({L"chrome", L"discord", L"chrome", L"chrome", L"code"},
+                   saved);
+    CHECK((match == std::vector<int>{1, -1, 2, -1, 0}),
+          "windows take the saved places of their app in order");
+}
+
 // ---- live test with real windows and hotkeys ----
 static void PressHotkey(WORD key) {
     INPUT in[6] = {};
@@ -644,6 +681,7 @@ int wmain(int argc, wchar_t** argv) {
         TestUsage();
         TestPairs();
         TestPreview();
+        TestDock();
     } else {
         CreateDirectory(L"screenshots", nullptr);
         TestLive();
