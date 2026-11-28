@@ -371,6 +371,51 @@ std::wstring NumbersText(const std::map<std::wstring, double>& map) {
     return text;
 }
 
+// Minimum sizes apps refused to shrink below: lowercase process name -> {w, h}
+// at 100% scaling, stored as "name<TAB>w<TAB>h" lines (value learnedMinSizes).
+using MinSizes = std::map<std::wstring, std::array<double, 2>>;
+
+MinSizes ParseMinSizes(const std::wstring& text) {
+    MinSizes map;
+    for (const auto& line : ParseLines(text)) {
+        if (line.size() == 3 && !line[0].empty()) {
+            map[line[0]] = {wcstod(line[1].c_str(), nullptr),
+                            wcstod(line[2].c_str(), nullptr)};
+        }
+    }
+    return map;
+}
+
+std::wstring MinSizesText(const MinSizes& map) {
+    std::wstring text;
+    for (const auto& [name, v] : map) {
+        text += name + L"\t" + NumberText(v[0]) + L"\t" + NumberText(v[1]) +
+                L"\n";
+    }
+    return text;
+}
+
+// Only grows. minW/minH are pixels on a monitor scaled by `scale`; true if
+// `sizes` changed. Compared in whole pixels, so reloading doesn't creep up.
+bool GrowMinSize(MinSizes& sizes, const std::wstring& name, int minW, int minH,
+                 double scale) {
+    std::array<double, 2> v = sizes.contains(name) ? sizes[name]
+                                                    : std::array<double, 2>{};
+    bool changed = false;
+    if (minW > (int)std::ceil(v[0] * scale)) {
+        v[0] = minW / scale;
+        changed = true;
+    }
+    if (minH > (int)std::ceil(v[1] * scale)) {
+        v[1] = minH / scale;
+        changed = true;
+    }
+    if (changed) {
+        sizes[name] = v;
+    }
+    return changed;
+}
+
 // `name` is the full setting name, e.g. weights[2].apps[0] (it has no %, so
 // it's safe as the format string).
 std::wstring ReadStringSetting(const std::wstring& name) {
@@ -1488,6 +1533,7 @@ TilePlan PlanTiling(const Settings& settings) {
     auto groups = GetMonitorGroups(items, (int)screens.size());
     g_lastSigs.resize(screens.size());
     std::uniform_int_distribution<unsigned> seedDist(1, INT_MAX);
+    MinSizes minSizes = ParseMinSizes(ReadValue(L"learnedMinSizes"));
 
     for (size_t m = 0; m < screens.size(); m++) {
         MonitorPlan mp;
@@ -1496,6 +1542,15 @@ TilePlan PlanTiling(const Settings& settings) {
         const RECT& a = mp.work;
         // Sizes in settings are at 100% scaling; this monitor may be scaled.
         mp.scale = GetMonitorScale(screens[m].monitor);
+        // From earlier presses, so the preview already knows what apps need
+        // (an app not seen before may still differ from it once).
+        for (auto& it : mp.items) {
+            auto k = minSizes.find(it.name);
+            if (k != minSizes.end()) {
+                it.minW = (int)std::ceil(k->second[0] * mp.scale);
+                it.minH = (int)std::ceil(k->second[1] * mp.scale);
+            }
+        }
         mp.half = (int)std::lround(settings.gap * mp.scale) / 2;
         int gap = 2 * mp.half;
         LayoutRequest& req = mp.req;
@@ -1583,6 +1638,20 @@ void ApplyTiling(TilePlan& plan) {
         for (size_t j = 0; j < g.size(); j++) {
             saved.push_back({g[j].name, GetVisibleRect(g[j].hwnd), j >= count});
         }
+    }
+
+    MinSizes minSizes = ParseMinSizes(ReadValue(L"learnedMinSizes"));
+    bool grown = false;
+    for (auto& mp : plan.monitors) {
+        for (const auto& it : mp.items) {
+            if (it.minW || it.minH) {
+                grown |= GrowMinSize(minSizes, it.name, it.minW, it.minH,
+                                     mp.scale);
+            }
+        }
+    }
+    if (grown) {
+        Wh_SetStringValue(L"learnedMinSizes", MinSizesText(minSizes).c_str());
     }
 
     // The last layout of this monitor set, for when you dock here again.
