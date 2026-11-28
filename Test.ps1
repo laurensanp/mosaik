@@ -113,6 +113,17 @@ try {
     [IO.File]::WriteAllText("$tmp\settings.json", $old); $c = Read-TileSettings "$tmp\settings.json"
 } finally { Remove-Item $tmp -Recurse }
 if (@($c.PrivateApps) -notcontains 'WhatsApp' -or @($c.StreamApps) -notcontains 'Zoom' -or @($c.ShareWindows) -notcontains 'ZPFloatToolbarClass' -or $null -eq $c.Pairs) { throw "defaults for newer settings missing" }
+# Screen-share guard, capture record (helper, Hotkeys.cs compiled in memory, called by reflection; Main never runs): app names
+# from registry key names, "capturing" = started, not stopped since, a StreamApps app, a desktop app still running.
+$hk = Add-Type -TypeDefinition (Get-Content "$PSScriptRoot\Hotkeys.cs" -Raw) -PassThru -WarningAction SilentlyContinue | Where-Object Name -eq 'Hotkeys'
+function Invoke-Helper($name, [object[]]$a) { $hk.GetMethod($name, [Reflection.BindingFlags]'NonPublic,Static').Invoke($null, $a) }
+foreach ($t in @(@('C:#Users#me#AppData#Local#Discord#app-1.0.9#Discord.exe', $false, 'Discord'), @('MSTeams_8wekyb3d8bbwe', $true, 'MSTeams'), @('Microsoft.ScreenSketch_8wekyb3d8bbwe', $true, 'ScreenSketch'))) {
+    $got = Invoke-Helper 'CaptureApp' @($t[0], $t[1]); if ($got -ne $t[2]) { throw "capture record $($t[0]) gave $got" } }
+$stream = [string[]]@('Discord', 'msteams'); $run = [Func[string, bool]] { param($n) $n -eq 'Discord' }
+foreach ($t in @(@('Discord', $false, 200, 100, $true), @('discord', $false, 200, 0, $true), @('Discord', $false, 200, 300, $false), @('Discord', $false, 0, 0, $false),
+        @('Discord', $false, 200, 200, $false), @('Zoom', $false, 200, 100, $false), @('MSTeams', $true, 200, 100, $true), @('Spotify', $true, 200, 100, $false), @('msteams', $false, 200, 100, $false))) {
+    $got = Invoke-Helper 'Capturing' @($t[0], $t[1], [long]$t[2], [long]$t[3], $stream, $run); if ($got -ne $t[4]) { throw "capturing $($t -join ' ') gave $got" } }
+$null = Invoke-Helper 'SharingApp' @(, [string[]]@('Discord', 'MSTeams', 'chrome'))   # real registry, read only: must not throw
 # Rename: an old Tile Windows folder moves over (settings, usage, docks; nothing already there is overwritten), its shortcuts go.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); $o = "$tmp\TileWindows"; $n = "$tmp\Mosaik"
 New-Item -ItemType Directory "$o\usage", $n, "$tmp\menu", "$tmp\startup" | Out-Null

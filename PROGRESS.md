@@ -116,7 +116,7 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   the sharing app's own (Discord sharing keeps Discord), are moved centered onto another monitor (same size, capped) or
   minimized with one monitor; new ones that open during the share too. When it closes, each goes back to its old rect
   (maximized ones maximized again). Focus stays where it was. Old settings.json without the lists get the defaults.
-- Not detectable (limits): Discord Go Live and OBS (no window shows the share; StreamApps lists them only for a ShareWindows
+- Not detectable by windows alone (limits; Discord and Teams are now covered by the capture record below): Discord Go Live and OBS (no window shows the share; StreamApps lists them only for a ShareWindows
   pattern you add), Slack huddles, Teams (new Teams' sharing bar is not verified: may hit the Chromium rule or need a
   pattern), a browser bar the user hid with "Hide", the shared monitor when Chrome shares a different screen than the one
   its bar is on. A wrong match only moves private apps and puts them back.
@@ -130,6 +130,20 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   screen"; also check whether Zoom's `ZPFloatToolbarClass` exists without sharing (e.g. meeting minimized): then remove that
   pattern. (3) New Teams share: if nothing happens, find the sharing bar's title/class (e.g. with a window spy) and add it to
   ShareWindows. (4) With one monitor: WhatsApp minimizes and comes back.
+- Capture record (2026-11-28, ported from the Windhawk mod): when no indicator window is found, the helper also reads
+  (only reads) `HKCU\...\CapabilityAccessManager\ConsentStore\graphicsCaptureProgrammatic` and `...\graphicsCaptureWithoutBorder`
+  (package keys and `NonPackaged` exe paths with `#` for `\`): a StreamApps app with LastUsedTimeStart set and no
+  LastUsedTimeStop after it (desktop apps must still run) shares. Then it runs `Share-Guard.ps1 -App <name>`: shared monitor =
+  the main one (Windows doesn't say which), the guard runs until the helper sets the named event `MosaikShareEnd` (record
+  ended) or the helper is gone. The window rule stays first (it knows the monitor); one guard at a time. `MSTeams` (new
+  Teams' package) added to the StreamApps defaults. This covers Discord (incl. Go Live) and Teams, which the window rule missed.
+- Verified: Test.ps1 (record names for a Discord path, MSTeams and ScreenSketch packages; capturing rule on fake values:
+  started/stopped/never/equal times, not a stream app, desktop app not running, packaged app; one read-only `SharingApp` on the
+  real registry); read-only run on this PC: 32 Discord records (WithoutBorder, NonPackaged) and ScreenSketch, all stopped, so
+  no share now; dry run of `Share-Guard.ps1 -App Zoom` with the stub Tiler (private app = Brave, on the main monitor): moved
+  to the other monitor, back after the event was set; event already set: ends at once, nothing moved.
+- Live test by hand: Update; WhatsApp on the main monitor; Discord screen share (any screen, also Go Live): within ~2-4 s
+  WhatsApp moves to the second monitor; stop: it comes back. Same with new Teams. Close Discord during a share: guard ends.
 
 ### Rename to Mosaik: done (this repo), rest open
 

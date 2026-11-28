@@ -1,17 +1,26 @@
 # Screen-share guard, started by the hotkey helper when a share begins. -Indicator: the window that shows it (Zoom's share
-# toolbar, the browser's "... is sharing your screen" bar...). While that window is open, apps in PrivateApps (except the app
-# that shares) are moved off the monitor it is on: to another monitor, or minimized if there is only one. When it closes,
-# they go back where they were. Settings: StreamApps, PrivateApps, ShareWindows.
-param([long]$Indicator)
+# toolbar, the browser's "... is sharing your screen" bar...); its monitor is the shared one, the guard runs while it is open.
+# -App: a share only Windows' capture record shows (Discord, Teams...): Windows doesn't say which monitor, so the main one is
+# taken; the guard runs until the helper sets the MosaikShareEnd event (or the helper is gone).
+# Meanwhile apps in PrivateApps (except the app that shares) are moved off the shared monitor: to another monitor, or
+# minimized if there is only one. Afterwards they go back where they were. Settings: StreamApps, PrivateApps, ShareWindows.
+param([long]$Indicator, [string]$App)
 . "$PSScriptRoot\Layout.ps1"
 $cfg = Read-TileSettings (Get-SettingsFile $PSScriptRoot)
 if (-not ('Tiler' -as [type])) { Add-Type -Path "$PSScriptRoot\Native.cs" }
 [Tiler]::MakeDpiAware(); Add-Type -AssemblyName System.Windows.Forms
-$ind = [IntPtr]$Indicator; $owner = (Get-AppInfo $ind $cfg).Name
-$shared = [Windows.Forms.Screen]::FromHandle($ind)   # shortcut: the shared monitor is taken to be the one showing the indicator
+if ($App) {
+    $owner = $App; $shared = [Windows.Forms.Screen]::PrimaryScreen
+    try { $end = [Threading.EventWaitHandle]::OpenExisting('MosaikShareEnd') } catch { return }
+    $running = { -not $end.WaitOne(0) -and (Get-Process MosaikHotkeys -ErrorAction SilentlyContinue) }
+} else {
+    $ind = [IntPtr]$Indicator; $owner = (Get-AppInfo $ind $cfg).Name
+    $shared = [Windows.Forms.Screen]::FromHandle($ind)   # shortcut: the shared monitor is taken to be the one showing the indicator
+    $running = { [Tiler]::IsWindow($ind) -and [Tiler]::IsWindowVisible($ind) }
+}
 $other = @([Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -ne $shared.DeviceName })[0]
 $moved = @{}   # window -> where it was
-while ([Tiler]::IsWindow($ind) -and [Tiler]::IsWindowVisible($ind)) {
+while (& $running) {
     $focus = [Tiler]::GetForegroundWindow()
     foreach ($h in [Tiler]::AppWindows([uint32]$PID)) {
         if ($moved.ContainsKey($h) -or [Tiler]::IsIconic($h)) { continue }
