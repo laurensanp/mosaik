@@ -1,12 +1,13 @@
 # Tile Windows
 
-Arranges all your open app windows across all monitors with one hotkey, sized by how much you use each app. Press **Ctrl+Alt+W** to arrange, **Ctrl+Alt+R** to maximize everything again. Only a tiny hotkey helper (about 5 MB) runs in the background; after you sign in, apps open at a normal default size (centered, not tiled) until you press Ctrl+Alt+W; otherwise it does nothing until you press a hotkey.
+Arranges all your open app windows across all monitors with one hotkey, sized by how much you use each app. Press **Ctrl+Alt+W** to arrange, **Ctrl+Alt+R** to maximize everything again. Only a tiny hotkey helper (about 5 MB) runs in the background; after you sign in, apps open at a normal default size (centered, not tiled) until you press Ctrl+Alt+W; otherwise it only notes which app you are using (for weight suggestions) until you press a hotkey.
 
 - **Main monitor** gets only the apps you work in directly (editor, browser…). Chat, music and tools go to the other monitors.
 - **Best fit, not a fixed grid:** each monitor gets the mix of side-by-side columns and stacked rows that gives important apps the most room while every window stays readable.
 - **Never unreadable:** windows don't get smaller than 500×300 (scaled with your display scaling). If too many apps are open, the least important ones are minimized.
 - **Respects apps' own minimum sizes** (Discord, Steam, Spotify can't get very small) and works them into the layout.
 - **Games are left alone** and **keep focus**: pressing the hotkey while in a game doesn't pull you out of it.
+- **Learns your weights:** the helper notes which app you are in while you use keyboard or mouse (not when idle, locked or in a fullscreen game/video; stays on your PC, 14 days). After 5 active hours, Start menu → **Tile Windows suggestions** shows better weights and applies them only if you say yes.
 - **Reminds you about new apps:** apps it doesn't know yet are listed in `settings.json` with a notification, so you can give them a weight.
 - Works with any number of monitors, resolutions and mixed display scaling.
 
@@ -62,6 +63,7 @@ Any number works as a group, e.g. `"4.5": ["Obsidian"]`. Higher weight = more sp
 | `Hotkeys.cs` | Source of the hotkey helper (built on your PC by Setup, starts with Windows) |
 | `Tile-Windows.ps1` | What Ctrl+Alt+W runs |
 | `Restore-Windows.ps1` | What Ctrl+Alt+R runs |
+| `Suggest-Weights.ps1` | Start menu → Tile Windows suggestions: weights from your usage (`usage\` folder), applied after you confirm |
 | `Layout.ps1` | Settings loading and layout math |
 | `Native.cs` | Windows calls: find, move, minimize windows |
 | `settings.default.json` | Default settings, copied to `settings.json` on first run |

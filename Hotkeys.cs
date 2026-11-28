@@ -1,15 +1,32 @@
 // Tiny hotkey helper. Setup compiles it to TileWindowsHotkeys.exe and starts it with Windows.
 // Usage: TileWindowsHotkeys.exe "CTRL+ALT+W" "C:\...\Tile-Windows.ps1" "CTRL+ALT+R" "C:\...\Restore-Windows.ps1"
 // A pair "START" "C:\...\Restore-Windows.ps1" runs that script once with -Startup when the helper starts (at sign-in).
-// Each pressed hotkey runs its script in a hidden PowerShell. Nothing else happens in the background.
+// Each pressed hotkey runs its script in a hidden PowerShell.
+// In the background it only notes, every 2 s, which app you are in (only while you use keyboard or mouse; stored in
+// usage\<day>.json next to it, 14 days, never sent anywhere; Suggest-Weights.ps1 reads it).
 // (Shortcut-file hotkeys are not used: Explorer often stops reacting to them after the shortcut changes.)
-using System; using System.Diagnostics; using System.Runtime.InteropServices; using System.Threading;
+using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Runtime.InteropServices;
+using System.Text; using System.Text.RegularExpressions; using System.Threading;
 
 static class Hotkeys {
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr hWnd, int id, uint mods, uint vk);
     [DllImport("user32.dll")] static extern int GetMessage(out MSG msg, IntPtr hWnd, uint min, uint max);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int MessageBox(IntPtr h, string text, string caption, uint type);
     [StructLayout(LayoutKind.Sequential)] struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
+    struct RECT { public int L, T, R, B; }
+    struct LASTINPUTINFO { public uint cbSize, dwTime; }
+    delegate bool MonProc(IntPtr m, IntPtr dc, ref RECT r, IntPtr p);
+    [DllImport("user32.dll")] static extern bool SetProcessDPIAware();
+    [DllImport("user32.dll")] static extern bool GetLastInputInfo(ref LASTINPUTINFO i);
+    [DllImport("user32.dll")] static extern IntPtr OpenInputDesktop(uint flags, bool inherit, uint access);
+    [DllImport("user32.dll")] static extern bool CloseDesktop(IntPtr d);
+    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr h, out RECT r);
+    [DllImport("user32.dll")] static extern bool EnumDisplayMonitors(IntPtr dc, IntPtr clip, MonProc f, IntPtr p);
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool QueryFullProcessImageName(IntPtr p, int flags, StringBuilder s, ref int n);
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
 
     // "CTRL+ALT+W" -> modifiers and virtual key. Supports CTRL, ALT, SHIFT, WIN with a letter, digit or F1-F24.
     static bool Parse(string text, out uint mods, out uint vk) {
@@ -27,6 +44,7 @@ static class Hotkeys {
     static void Main(string[] args) {
         bool first; var single = new Mutex(true, "TileWindowsHotkeys", out first);
         if (!first) return; // already running
+        SetProcessDPIAware(); // real pixels, so a fullscreen window matches its monitor
         string ps = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe");
         string problems = "";
         for (int i = 0; i + 1 < args.Length; i += 2) {
@@ -39,6 +57,7 @@ static class Hotkeys {
             string text = problems + "Pick another hotkey in settings.json, then run the install command again and choose Update.";
             new Thread(() => MessageBox(IntPtr.Zero, text, "Tile Windows", 0x30)).Start();
         }
+        var watch = new Thread(() => Watch(AppDomain.CurrentDomain.BaseDirectory)); watch.IsBackground = true; watch.Start();
         MSG msg;
         while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) {
             if (msg.message != 0x0312) continue; // WM_HOTKEY
@@ -53,5 +72,98 @@ static class Hotkeys {
         var start = new ProcessStartInfo(ps, "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + script + "\"" + extra);
         start.UseShellExecute = false; start.CreateNoWindow = true;
         try { Process.Start(start); } catch { }
+    }
+
+    // Lists from settings.json (falls back to settings.default.json), read with a regex: only flat string lists are needed.
+    static string settings = "", defaults = "";
+    static string[] List(string key) {
+        foreach (string text in new[] { settings, defaults }) {
+            var m = Regex.Match(text, "\"" + Regex.Escape(key) + "\"\\s*:\\s*\\[([^\\]]*)\\]");
+            if (!m.Success) continue;
+            var list = new List<string>();
+            foreach (Match s in Regex.Matches(m.Groups[1].Value, "\"((?:[^\"\\\\]|\\\\.)*)\"")) list.Add(s.Groups[1].Value.Replace("\\\\", "\\"));
+            return list.ToArray();
+        }
+        return new string[0];
+    }
+    static bool Has(string[] list, string name) { foreach (string s in list) if (string.Equals(s, name, StringComparison.OrdinalIgnoreCase)) return true; return false; }
+
+    static string PathOf(IntPtr h) {
+        uint pid; GetWindowThreadProcessId(h, out pid);
+        IntPtr p = OpenProcess(0x1000, false, pid); if (p == IntPtr.Zero) return null; // PROCESS_QUERY_LIMITED_INFORMATION
+        try { var sb = new StringBuilder(1024); int n = sb.Capacity; return QueryFullProcessImageName(p, 0, sb, ref n) ? sb.ToString() : null; }
+        finally { CloseHandle(p); }
+    }
+
+    static List<RECT> Monitors() {
+        var list = new List<RECT>();
+        EnumDisplayMonitors(IntPtr.Zero, IntPtr.Zero, (IntPtr m, IntPtr dc, ref RECT r, IntPtr p) => { list.Add(r); return true; }, IntPtr.Zero);
+        return list;
+    }
+
+    // The app you are using right now, or null: no input for 60 s, screen locked, a fullscreen window (game, video),
+    // a weight-0 app or one from a game folder.
+    static string ActiveApp(List<RECT> monitors) {
+        var li = new LASTINPUTINFO(); li.cbSize = 8;
+        if (!GetLastInputInfo(ref li) || unchecked((uint)Environment.TickCount - li.dwTime) > 60000) return null;
+        IntPtr d = OpenInputDesktop(0, false, 1); if (d == IntPtr.Zero) return null; CloseDesktop(d); // locked: the input desktop is the secure one
+        IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return null;
+        RECT r; GetWindowRect(h, out r);
+        foreach (RECT m in monitors) if (r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B) return null;
+        string path = PathOf(h); if (path == null) return null;
+        foreach (string f in List("GameFolders")) if (path.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0) return null;
+        string name = Path.GetFileNameWithoutExtension(path);
+        return name == "LockApp" || Has(List("0"), name) ? null : name; // "0": the weight-0 group
+    }
+
+    // usage\<day>.json: {"Time":{"Code":1234,...},"Switches":{"Code|chrome":12,...}} (seconds; switches between two apps).
+    static void Load(string file, Dictionary<string, int> time, Dictionary<string, int> switches) {
+        time.Clear(); switches.Clear(); if (!File.Exists(file)) return;
+        string text = File.ReadAllText(file); int cut = text.IndexOf("\"Switches\""); if (cut < 0) cut = text.Length;
+        var pair = new Regex("\"((?:[^\"\\\\]|\\\\.)*)\":(\\d+)");
+        foreach (Match m in pair.Matches(text.Substring(0, cut))) time[m.Groups[1].Value] = int.Parse(m.Groups[2].Value);
+        foreach (Match m in pair.Matches(text.Substring(cut))) switches[m.Groups[1].Value] = int.Parse(m.Groups[2].Value);
+    }
+    static void Save(string file, Dictionary<string, int> time, Dictionary<string, int> switches) {
+        var sb = new StringBuilder("{\"Time\":{"); Append(sb, time); sb.Append("},\"Switches\":{"); Append(sb, switches); sb.Append("}}");
+        File.WriteAllText(file, sb.ToString());
+    }
+    static void Append(StringBuilder sb, Dictionary<string, int> d) {
+        bool first = true;
+        foreach (var kv in d) { if (!first) sb.Append(','); first = false; sb.Append('"').Append(kv.Key.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\":").Append(kv.Value); }
+    }
+
+    static void Watch(string dir) {
+        string usage = Path.Combine(dir, "usage"), day = null, prev = null;
+        var time = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase); var switches = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        bool dirty = false;
+        for (int tick = 0; ; tick++) {
+            Thread.Sleep(2000);
+            try {
+                if (tick % 30 == 0) { // settings once a minute, so changes count without a restart
+                    string s = Path.Combine(dir, "settings.json"), def = Path.Combine(dir, "settings.default.json");
+                    settings = File.Exists(s) ? File.ReadAllText(s) : ""; defaults = File.Exists(def) ? File.ReadAllText(def) : "";
+                }
+                string today = DateTime.Now.ToString("yyyy-MM-dd");
+                if (today != day) {
+                    if (dirty) Save(Path.Combine(usage, day + ".json"), time, switches);
+                    Directory.CreateDirectory(usage); day = today; dirty = false; Load(Path.Combine(usage, day + ".json"), time, switches);
+                    foreach (string f in Directory.GetFiles(usage, "*.json")) { // keep 14 days
+                        DateTime d; if (DateTime.TryParseExact(Path.GetFileNameWithoutExtension(f), "yyyy-MM-dd", null, 0, out d) && d < DateTime.Today.AddDays(-14)) File.Delete(f);
+                    }
+                }
+                var monitors = Monitors();
+                string app = ActiveApp(monitors);
+                if (app != null) {
+                    int t; time.TryGetValue(app, out t); time[app] = t + 2; dirty = true;
+                    if (prev != null && !string.Equals(prev, app, StringComparison.OrdinalIgnoreCase)) {
+                        string key = string.Compare(prev, app, StringComparison.OrdinalIgnoreCase) < 0 ? prev + "|" + app : app + "|" + prev;
+                        int c; switches.TryGetValue(key, out c); switches[key] = c + 1;
+                    }
+                    prev = app;
+                }
+                if (dirty && tick % 30 == 29) { Save(Path.Combine(usage, day + ".json"), time, switches); dirty = false; }
+            } catch { } // a failed sample is just skipped
+        }
     }
 }

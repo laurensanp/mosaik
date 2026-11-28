@@ -7,13 +7,38 @@ User's decisions (2026-11-28). Rename and new GitHub presentation come later, af
 
 | # | Feature | Status |
 |---|---|---|
-| 1 | Learned weights: the hotkey helper measures foreground time per app and suggests weights. User's concern: you may not be actively doing anything, so wrong data. So: only count while there was keyboard/mouse input in the last ~60 s (GetLastInputInfo), and not while the screen is locked or a fullscreen video/game runs; suggestions only after enough data (e.g. 5 active hours), shown in the install menu / a toast, applied only on confirmation. Data stays local | todo |
+| 1 | Learned weights: the hotkey helper measures foreground time per app and suggests weights. User's concern: you may not be actively doing anything, so wrong data. So: only count while there was keyboard/mouse input in the last ~60 s (GetLastInputInfo), and not while the screen is locked or a fullscreen video/game runs; suggestions only after enough data (e.g. 5 active hours), shown in the install menu / a toast, applied only on confirmation. Data stays local | done, live test open (see below) |
 | 2 | Preview: holding the tile hotkey shows the layout (outlines on every monitor), releasing arranges. Esc while holding cancels | todo |
 | 3 | Screen-share guard: when a streaming/call app shares a screen (Discord, Teams, Zoom, Slack huddles, Google Meet in the browser, OBS, etc.), private apps (WhatsApp, Telegram, Signal, Discord chat when not the one sharing, Outlook...) move off the shared monitor; old layout comes back after. Lists `StreamApps` and `PrivateApps` in settings.json with defaults | todo |
 | 4 | Dock memory: when the number/arrangement of monitors changes (dock/undock), re-arrange automatically, or restore the last layout used with that monitor set | todo |
 | 5 | Pairs: apps that belong together stay side by side. User asked how it is decided: `Pairs` list in settings.json, plus suggestions from the usage tracker (apps you switch between most often) | todo |
 
+Checks after every feature: `powershell -NoProfile -ExecutionPolicy Bypass -File Test.ps1`, and a compile of Hotkeys.cs exactly
+like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindowsHotkeys.exe -OutputType WindowsApplication`) plus
+`Add-Type -Path Native.cs`, with helper internals called by reflection (never Main, so no hotkeys get registered).
+
+## 1. Learned weights: done, live test open
+
+- Helper (`Hotkeys.cs`, background thread, every 2 s): counts 2 s for the foreground app only if there was input in the last 60 s
+  (GetLastInputInfo), the input desktop can be opened (not locked), the foreground window doesn't cover a whole monitor
+  (fullscreen game/video), it isn't LockApp, not in the `"0"` weight group and not from a GameFolders path. It reads settings.json
+  (fallback settings.default.json) once a minute with a regex for flat lists. Also counts switches between two apps ("A|B",
+  sorted) for feature 5. Saves `usage\<yyyy-MM-dd>.json` next to the exe once a minute, reloads today's file after a restart,
+  deletes files older than 14 days. `usage/` is gitignored; uninstall removes it with the folder.
+- Suggestions: decided on a separate script `Suggest-Weights.ps1`, Start-menu entry "Tile Windows suggestions" (console window):
+  active hours, a table Now/Suggested, applied only on `y` (rewrites the Weights block, drops those apps from New). Simplest
+  option; the install menu stays as it is. Rule (`Get-WeightSuggestions`): nothing before 5 active hours; top app = 5, others
+  1 + 4*sqrt(time/top time) in 0.5 steps; weight-0 apps never; only changes of 1 or more.
+- Verified: Test.ps1 (usage sum, rule, 5 h minimum, weight 0, rewritten Weights read back); compile + reflection
+  (Save/Load round trip, List with fallback, Monitors, ActiveApp returned the app in front).
+- Live test by hand: Update, use the PC; `%LOCALAPPDATA%\TileWindows\usage\<today>.json` grows only while you type/move the
+  mouse (not while idle > 1 min, locked, or in a fullscreen game). After 5 h open the Start-menu entry, answer n (nothing
+  changes), then y (Weights rewritten; Test.ps1 still passes).
+- Left out: no toast when suggestions are ready (you open the Start-menu entry yourself).
+
 ## Notes
+
+- Name chosen 2026-11-28: Mosaik (rename after the features). The Windhawk mod gets the same features in worktree C:\Users\laure\git\tile-windows-windhawk (branch feat/windhawk-niche), another agent.
 
 - PowerShell 5.1 + C# helper (`Hotkeys.cs`, built by Setup.ps1). No admin, nothing to install. Install line and menu stay as in the global rules.
 - Test.ps1 checks settings and layout math; extend it for new logic. Moving the user's real windows is not done by agents without asking.

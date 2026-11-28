@@ -137,3 +137,36 @@ function Get-MonitorGroups($items, [int]$screenCount) {
         [void]$groups[$m].Add($it); $load[$m] += $it.W }
     , $groups
 }
+
+# Sums usage\*.json (written by the hotkey helper, last 14 days): Time = seconds you were active in each app,
+# Switches = "A|B" -> how often you switched between the two.
+function Get-Usage([string]$dir) {
+    $time = @{}; $switches = @{}
+    foreach ($f in @(Get-ChildItem (Join-Path $dir 'usage') -Filter *.json -ErrorAction SilentlyContinue)) {
+        try { $d = Get-Content $f.FullName -Raw | ConvertFrom-Json } catch { continue }   # a half-written file is skipped
+        foreach ($p in $d.Time.PSObject.Properties) { $time[$p.Name] = [int]$time[$p.Name] + $p.Value }
+        foreach ($p in $d.Switches.PSObject.Properties) { $switches[$p.Name] = [int]$switches[$p.Name] + $p.Value }
+    }
+    @{ Time = $time; Switches = $switches }
+}
+
+# Weights from active time: the most-used app gets 5, the others 1 + 4 * sqrt(their time / its time), in steps of 0.5.
+# Nothing before $minHours of active time; weight-0 apps stay; only changes of 1 or more are suggested.
+function Get-WeightSuggestions($time, $weights, [double]$minHours = 5) {
+    $total = 0.0; $top = 0.0; foreach ($v in $time.Values) { $total += $v; if ($v -gt $top) { $top = $v } }
+    if ($total -lt $minHours * 3600) { return }
+    foreach ($name in @($time.Keys | Sort-Object { - $time[$_] })) {
+        $old = if ($weights.ContainsKey($name)) { [double]$weights[$name] } else { 1.0 }
+        if ($old -eq 0) { continue }
+        $new = [math]::Round((1 + 4 * [math]::Sqrt($time[$name] / $top)) * 2) / 2
+        if ([math]::Abs($new - $old) -ge 1) { [pscustomobject]@{ Name = $name; Old = $old; New = $new } }
+    }
+}
+
+# Returns settings text with the Weights block rebuilt from $weights (name -> weight): one line per group, highest first.
+function Set-Weights([string]$text, $weights) {
+    $inv = [Globalization.CultureInfo]::InvariantCulture
+    $groups = @($weights.Keys | Group-Object { ([double]$weights[$_]).ToString($inv) } | Sort-Object { - [double]::Parse($_.Name, $inv) })
+    $lines = foreach ($g in $groups) { '        "' + $g.Name + '": [' + ((@($g.Group | Sort-Object) | ForEach-Object { '"' + $_ + '"' }) -join ', ') + ']' }
+    $text -replace '"Weights"\s*:\s*\{[^{}]*\}', ("`"Weights`": {`n" + ($lines -join ",`n") + "`n    }").Replace('$', '$$')
+}

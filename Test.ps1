@@ -50,4 +50,21 @@ $g = Get-MonitorGroups $it 1; if ($g[0].Count -ne 5) { throw "single monitor sho
 
 $t = Set-NewApps "{`n    `"New`": [`"a`"],`n    `"Gap`": 12`n}" @('a', 'b'); if ($t -notmatch '"New": \["a", "b"\],\s+"Gap": 12') { throw "New list not written: $t" }
 $t = Set-NewApps '{ "New": ["a", "b"] }' @(); if ($t -ne '{ "New": [] }') { throw "New list not cleared: $t" }
+# Learned weights: usage files summed, suggestions only after 5 active hours, Weights block rewritten and still readable.
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); New-Item -ItemType Directory "$tmp\usage" | Out-Null
+try {
+    Set-Content "$tmp\usage\2026-11-27.json" '{"Time":{"Code":10000,"Spotify":900},"Switches":{"Code|chrome":30}}'
+    Set-Content "$tmp\usage\2026-11-28.json" '{"Time":{"code":5000,"chrome":3000,"NewApp":4000},"Switches":{"Code|chrome":5}}'
+    $u = Get-Usage $tmp
+} finally { Remove-Item $tmp -Recurse }
+if ($u.Time['Code'] -ne 15000 -or $u.Switches['Code|chrome'] -ne 35) { throw "usage files not summed: $($u.Time['Code'])" }
+$w = @{ 'Code' = 5.0; 'Spotify' = 2.0; 'chrome' = 5.0; 'javaw' = 0.0 }
+$by = @{}; foreach ($x in @(Get-WeightSuggestions $u.Time $w)) { $by[$x.Name] = $x.New }
+if ($by.ContainsKey('Code') -or $by.ContainsKey('Spotify')) { throw "top app and weights that are close enough should not change" }
+if ($by['chrome'] -ne 3 -or $by['NewApp'] -ne 3) { throw "suggested weights wrong: chrome $($by['chrome']), NewApp $($by['NewApp'])" }
+if (@(Get-WeightSuggestions @{ 'Code' = 3600 } $w).Count) { throw "no suggestions before 5 active hours" }
+if (@(Get-WeightSuggestions @{ 'javaw' = 99999; 'Code' = 50000 } $w | Where-Object { $_.Name -eq 'javaw' }).Count) { throw "weight-0 apps must stay" }
+$text = Set-Weights ([IO.File]::ReadAllText("$PSScriptRoot\settings.default.json")) @{ 'Code' = 5.0; 'chrome' = 3.0; 'x y' = 2.5; 'javaw' = 0.0 }
+$tmp = [IO.Path]::GetTempFileName(); try { [IO.File]::WriteAllText($tmp, $text); $c = Read-TileSettings $tmp } finally { Remove-Item $tmp }
+if ($c.Weights['chrome'] -ne 3 -or $c.Weights['x y'] -ne 2.5 -or $c.Weights.Count -ne 4 -or $text -notmatch '"5": \["Code"\],\s+"3": \["chrome"\]') { throw "Weights not rewritten: $text" }
 "all tests ok"
