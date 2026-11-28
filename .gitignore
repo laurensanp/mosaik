@@ -8,6 +8,8 @@ MosaikHotkeys.exe
 usage/
 # Layout remembered per monitor set (dock memory)
 docks.json
+# Minimum sizes apps refused to shrink below (kept at 100% scaling)
+minsizes.json
 
 # Windhawk mod test harness output
 windhawk/test/harness.exe

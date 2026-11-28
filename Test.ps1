@@ -104,6 +104,17 @@ $open = @([pscustomobject]@{ H = [IntPtr]13; Name = 'chrome' }, [pscustomobject]
 $b = Get-DockRestore $open $saved; if ($b.Count -ne 2 -or $null -ne $b[0].R -or $b[1].R[2] -ne 900) { throw "dock restore should match window 13 and Code by name" }
 $b = Get-DockRestore @([pscustomobject]@{ H = [IntPtr]14; Name = 'chrome' }, [pscustomobject]@{ H = [IntPtr]15; Name = 'chrome' }) $saved; if ($b.Count -ne 2 -or $b[0] -eq $b[1]) { throw "two chrome windows need two saved places" }
 if ($null -ne (Get-DockRestore @([pscustomobject]@{ H = [IntPtr]1; Name = 'Spotify' }) $saved)) { throw "an unknown app means: arrange anew" }
+# Learned minimum sizes: stored at 100%, only grow, survive a save/load, scale back up on a scaled monitor.
+$ms = @{}; $mf = Join-Path ([IO.Path]::GetTempPath()) ("tw-min-" + [guid]::NewGuid() + ".json")
+try {
+    if (-not (Update-MinSizes $ms 'Discord' 900 500 1.5) -or $ms['Discord'][0] -ne 600) { throw "min size not stored at 100%" }
+    if (Update-MinSizes $ms 'discord' 800 400 1.5) { throw "a smaller or equal minimum must not change anything" }
+    if (-not (Update-MinSizes $ms 'Discord' 1000 100 1.0) -or $ms['Discord'][0] -ne 1000 -or $ms['Discord'][1] -ne 500 / 1.5) { throw "min size should only grow" }
+    [IO.File]::WriteAllText($mf, ($ms | ConvertTo-Json -Depth 3)); $back = Read-MinSizes $mf
+    $w = [int][Math]::Ceiling($back['DISCORD'][0] * 1.5); $h = [int][Math]::Ceiling($back['Discord'][1] * 1.5)
+    if ($w -ne 1500 -or $h -ne 500 -or (Update-MinSizes $back 'Discord' $w $h 1.5)) { throw "min size load/scale wrong or creeps: $w x $h" }
+    if ((Read-MinSizes "$mf.missing").Count) { throw "missing file should give an empty table" }
+} finally { Remove-Item $mf -ErrorAction SilentlyContinue }
 # Screen-share guard: an older settings.json without the newer lists gets them from settings.default.json.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); New-Item -ItemType Directory $tmp | Out-Null
 try {
@@ -124,15 +135,15 @@ foreach ($t in @(@('Discord', $false, 200, 100, $true), @('discord', $false, 200
         @('Discord', $false, 200, 200, $false), @('Zoom', $false, 200, 100, $false), @('MSTeams', $true, 200, 100, $true), @('Spotify', $true, 200, 100, $false), @('msteams', $false, 200, 100, $false))) {
     $got = Invoke-Helper 'Capturing' @($t[0], $t[1], [long]$t[2], [long]$t[3], $stream, $run); if ($got -ne $t[4]) { throw "capturing $($t -join ' ') gave $got" } }
 $null = Invoke-Helper 'SharingApp' @(, [string[]]@('Discord', 'MSTeams', 'chrome'))   # real registry, read only: must not throw
-# Rename: an old Tile Windows folder moves over (settings, usage, docks; nothing already there is overwritten), its shortcuts go.
+# Rename: an old Tile Windows folder moves over (settings, usage, docks, minsizes; nothing already there is overwritten), its shortcuts go.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); $o = "$tmp\TileWindows"; $n = "$tmp\Mosaik"
 New-Item -ItemType Directory "$o\usage", $n, "$tmp\menu", "$tmp\startup" | Out-Null
 try {
-    'x' | Set-Content "$o\Setup.ps1"; '{"mine":1}' | Set-Content "$o\settings.json"; '{}' | Set-Content "$o\docks.json"; '{}' | Set-Content "$o\usage\2026-11-28.json"
+    'x' | Set-Content "$o\Setup.ps1"; '{"mine":1}' | Set-Content "$o\settings.json"; '{}' | Set-Content "$o\docks.json"; '{"A":[1,2]}' | Set-Content "$o\minsizes.json"; '{}' | Set-Content "$o\usage\2026-11-28.json"
     '{"new":1}' | Set-Content "$n\docks.json"
     foreach ($f in 'menu\Tile Windows.lnk', 'menu\Restore Windows.lnk', 'menu\Tile Windows suggestions.lnk', 'startup\Tile Windows Hotkeys.lnk', 'menu\Other.lnk') { 'x' | Set-Content "$tmp\$f" }
     if (-not (Move-OldInstall $o $n "$tmp\menu" "$tmp\startup")) { throw "old install not found" }
-    if ((Test-Path $o) -or (Get-Content "$n\settings.json") -ne '{"mine":1}' -or -not (Test-Path "$n\usage\2026-11-28.json") -or (Get-Content "$n\docks.json") -ne '{"new":1}') { throw "old install not moved over" }
+    if ((Test-Path $o) -or (Get-Content "$n\settings.json") -ne '{"mine":1}' -or -not (Test-Path "$n\usage\2026-11-28.json") -or -not (Test-Path "$n\minsizes.json") -or (Get-Content "$n\docks.json") -ne '{"new":1}') { throw "old install not moved over" }
     if (@(Get-ChildItem "$tmp\menu", "$tmp\startup").Name -join ',' -ne 'Other.lnk') { throw "old shortcuts not removed: $(@(Get-ChildItem "$tmp\menu", "$tmp\startup").Name)" }
     if (Move-OldInstall $o $n "$tmp\menu" "$tmp\startup") { throw "second run should find nothing" }
 } finally { Remove-Item $tmp -Recurse -Force }

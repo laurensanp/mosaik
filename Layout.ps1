@@ -7,12 +7,12 @@ function Get-SettingsFile([string]$root) {
     $file
 }
 
-# Tile Windows was renamed Mosaik. If $old holds an install: settings.json, usage\ and docks.json are copied to $new (never
+# Tile Windows was renamed Mosaik. If $old holds an install: settings.json, usage\, docks.json and minsizes.json are copied to $new (never
 # over what is there), its Start-menu/autostart entries ($menu, $startup) and anything still running from it are removed,
 # then the folder is deleted. $true if there was one.
 function Move-OldInstall([string]$old, [string]$new, [string]$menu, [string]$startup) {
     if (-not (Test-Path "$old\Setup.ps1") -or (Resolve-Path $old).Path -eq (Resolve-Path $new).Path) { return $false }
-    foreach ($n in 'settings.json', 'usage', 'docks.json') { if ((Test-Path "$old\$n") -and -not (Test-Path "$new\$n")) { Copy-Item "$old\$n" $new -Recurse } }
+    foreach ($n in 'settings.json', 'usage', 'docks.json', 'minsizes.json') { if ((Test-Path "$old\$n") -and -not (Test-Path "$new\$n")) { Copy-Item "$old\$n" $new -Recurse } }
     Remove-Item "$menu\Tile Windows.lnk", "$menu\Restore Windows.lnk", "$menu\Tile Windows suggestions.lnk", "$startup\Tile Windows Hotkeys.lnk" -ErrorAction SilentlyContinue
     # the old helper and its sign-in script (Restore-Windows.ps1 -Startup waits for the old helper's event forever)
     Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'TileWindowsHotkeys.exe'" | Where-Object { $_.CommandLine -like "*$old\*" } |
@@ -201,6 +201,21 @@ function Get-MonitorGroups($items, [int]$screenCount, $pairs = @()) {
         foreach ($g in $groups) { if ($g.Contains($a)) { $g.Insert($g.IndexOf($a) + 1, $b) } }
     }
     , $groups
+}
+
+# Minimum sizes apps refused to shrink below, per process name, kept at 100% scaling: { "Discord": [w, h] } (minsizes.json).
+function Read-MinSizes([string]$file) {
+    $r = @{}
+    if (Test-Path $file) { try { (Get-Content $file -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $r[$_.Name] = @([double]$_.Value[0], [double]$_.Value[1]) } } catch { } }
+    $r
+}
+# Only grows. $minW/$minH are pixels on a monitor scaled by $sc; true if $sizes changed.
+function Update-MinSizes($sizes, [string]$name, [int]$minW, [int]$minH, [double]$sc) {
+    $o = if ($sizes.ContainsKey($name)) { $sizes[$name] } else { @(0.0, 0.0) }; $new = @($o[0], $o[1]); $changed = $false
+    if ($minW -gt [Math]::Ceiling($o[0] * $sc)) { $new[0] = $minW / $sc; $changed = $true }   # compared in whole pixels, so reloading doesn't creep
+    if ($minH -gt [Math]::Ceiling($o[1] * $sc)) { $new[1] = $minH / $sc; $changed = $true }
+    if ($changed) { $sizes[$name] = $new }
+    $changed
 }
 
 # Sums usage\*.json (written by the hotkey helper, last 14 days): Time = seconds you were active in each app,
