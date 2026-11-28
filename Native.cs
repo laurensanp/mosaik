@@ -92,6 +92,12 @@ public static class Tiler {
         if (!SetForegroundWindow(h)) ShowWindow(h, 5);
     }
 
+    [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
+    [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
+    public static bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    // Shows a (preview) window that never takes focus and lets clicks through: WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT.
+    public static void ShowPassive(IntPtr h) { SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x080000A0); ShowWindow(h, 4); }
+
     public static RECT Visible(IntPtr h) { RECT v; DwmGetWindowAttribute(h, 9, out v, 16); return v; }
     public static int VisibleWidth(IntPtr h) { RECT v = Visible(h); return v.R - v.L; }
 }

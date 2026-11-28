@@ -8,7 +8,7 @@ User's decisions (2026-11-28). Rename and new GitHub presentation come later, af
 | # | Feature | Status |
 |---|---|---|
 | 1 | Learned weights: the hotkey helper measures foreground time per app and suggests weights. User's concern: you may not be actively doing anything, so wrong data. So: only count while there was keyboard/mouse input in the last ~60 s (GetLastInputInfo), and not while the screen is locked or a fullscreen video/game runs; suggestions only after enough data (e.g. 5 active hours), shown in the install menu / a toast, applied only on confirmation. Data stays local | done, live test open (see below) |
-| 2 | Preview: holding the tile hotkey shows the layout (outlines on every monitor), releasing arranges. Esc while holding cancels | todo |
+| 2 | Preview: holding the tile hotkey shows the layout (outlines on every monitor), releasing arranges. Esc while holding cancels | done, live test open (see below) |
 | 3 | Screen-share guard: when a streaming/call app shares a screen (Discord, Teams, Zoom, Slack huddles, Google Meet in the browser, OBS, etc.), private apps (WhatsApp, Telegram, Signal, Discord chat when not the one sharing, Outlook...) move off the shared monitor; old layout comes back after. Lists `StreamApps` and `PrivateApps` in settings.json with defaults | todo |
 | 4 | Dock memory: when the number/arrangement of monitors changes (dock/undock), re-arrange automatically, or restore the last layout used with that monitor set | todo |
 | 5 | Pairs: apps that belong together stay side by side. User asked how it is decided: `Pairs` list in settings.json, plus suggestions from the usage tracker (apps you switch between most often) | done, live test open (see below) |
@@ -50,6 +50,25 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   seed 0, pair suggestions, Set-Pairs with and without an existing key read back, a single pair read back from JSON).
 - Live test by hand: set `"Pairs": [["Code", "WindowsTerminal"]]` (or two apps you have open), open both plus 3-4 others,
   press the tile hotkey several times: the two always touch on the same monitor.
+
+## 2. Preview: done, live test open
+
+- No helper change: Tile-Windows.ps1 now computes all monitors' layouts first (`Get-Plan`, same math), then checks with
+  GetAsyncKeyState whether a key of `Hotkey` is still down (`Get-HotkeyKeys`). If so it shows one WinForms form per monitor
+  (borderless, topmost, magenta colour key = see-through, opacity 0.85, ex style NOACTIVATE|TOOLWINDOW|TRANSPARENT via
+  `Tiler.ShowPassive`, shown with SW_SHOWNOACTIVATE: no focus change, clicks go through) with a box + app name per window and
+  "Minimized: ..." for apps that don't fit. When all hotkey keys are up it applies the same plans (first pass reuses them;
+  only an app refusing its slot makes a second pass, as before). Esc while holding: nothing changes. A tap: keys are already
+  up when the plan is ready, so it applies at once. The sign-in event is now set only when the layout is really applied.
+- Verified: Test.ps1 (`Get-HotkeyKeys`); a passive form far off-screen: Paint ran, foreground window unchanged; Write-Preview
+  rendered to a PNG with a real layout (boxes, names, "Minimized:" line look right); full dry run of Tile-Windows.ps1 with a
+  stub `Tiler` that logs instead of moving (real windows, 2 monitors): plans + apply path run, ~0.5 s.
+- Live test by hand: hold Ctrl+Alt+W ~1-2 s (the preview appears after PowerShell has started and worked out the layout):
+  boxes on every monitor, mouse clicks pass through, the app you were in keeps focus; let go: windows go exactly into the
+  boxes. Hold again, press Esc, let go: nothing moves. Tap: arranges as before. Also in a fullscreen game: holding shows the
+  boxes over it without leaving fullscreen (not checked; Esc also reaches the app in front).
+- Limits: preview shows ~1 s after the press (PowerShell start + Add-Type); an app with a minimum size bigger than its box can
+  still end up differently (second pass), as before.
 
 ## Notes
 

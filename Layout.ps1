@@ -33,6 +33,12 @@ function Get-AppInfo([IntPtr]$hwnd, $cfg) {
     [pscustomobject]@{ Name = $name; W = $w; Known = $known }
 }
 
+# Virtual keys of a hotkey text like "CTRL+ALT+W" (to see whether it is still held). WIN: both Windows keys.
+function Get-HotkeyKeys([string]$text) {
+    [int[]]@(foreach ($p in $text.ToUpperInvariant().Split('+')) { $p = $p.Trim()
+        switch -regex ($p) { '^(CTRL|CONTROL)$' { 0x11 } '^ALT$' { 0x12 } '^SHIFT$' { 0x10 } '^WIN$' { 0x5B; 0x5C } '^F(\d+)$' { 0x6F + [int]$matches[1] } '^[A-Z0-9]$' { [int][char]$p } } })
+}
+
 # Apps seen without a weight are kept in "New" in settings.json until you move them into a weight group.
 # Returns settings text with "New" set to $names (an app that now has a weight is dropped). Rest of the file stays as is.
 function Set-NewApps([string]$text, [string[]]$names) {

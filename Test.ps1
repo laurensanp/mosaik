@@ -93,4 +93,6 @@ foreach ($t in @((Set-Pairs $text (@($pairs) + $ps)), (Set-Pairs ($text -replace
     $t2 = Set-Pairs $t @(, @('a', 'b')); $tmp = [IO.Path]::GetTempFileName(); try { [IO.File]::WriteAllText($tmp, $t2); $c = Read-TileSettings $tmp } finally { Remove-Item $tmp }
     if (@($c.Pairs).Count -ne 1 -or -not (Test-Pair $c.Pairs 'a' 'b')) { throw "one pair not read back: $(@($c.Pairs).Count)" }
 }
+# Preview: the keys checked while the hotkey is held.
+if ((Get-HotkeyKeys 'CTRL+ALT+W') -join ',' -ne '17,18,87' -or (Get-HotkeyKeys 'win+shift+F2') -join ',' -ne '91,92,16,113') { throw "hotkey keys wrong: $(Get-HotkeyKeys 'win+shift+F2')" }
 "all tests ok"

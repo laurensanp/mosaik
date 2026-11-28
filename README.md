@@ -1,6 +1,6 @@
 # Tile Windows
 
-Arranges all your open app windows across all monitors with one hotkey, sized by how much you use each app. Press **Ctrl+Alt+W** to arrange, **Ctrl+Alt+R** to maximize everything again. Only a tiny hotkey helper (about 5 MB) runs in the background; after you sign in, apps open at a normal default size (centered, not tiled) until you press Ctrl+Alt+W; otherwise it only notes which app you are using (for weight suggestions) until you press a hotkey.
+Arranges all your open app windows across all monitors with one hotkey, sized by how much you use each app. Press **Ctrl+Alt+W** to arrange (hold it to see the layout first), **Ctrl+Alt+R** to maximize everything again. Only a tiny hotkey helper (about 5 MB) runs in the background; after you sign in, apps open at a normal default size (centered, not tiled) until you press Ctrl+Alt+W; otherwise it only notes which app you are using (for weight suggestions) until you press a hotkey.
 
 - **Main monitor** gets only the apps you work in directly (editor, browser…). Chat, music and tools go to the other monitors.
 - **Best fit, not a fixed grid:** each monitor gets the mix of side-by-side columns and stacked rows that gives important apps the most room while every window stays readable.
@@ -8,6 +8,7 @@ Arranges all your open app windows across all monitors with one hotkey, sized by
 - **Respects apps' own minimum sizes** (Discord, Steam, Spotify can't get very small) and works them into the layout.
 - **Games are left alone** and **keep focus**: pressing the hotkey while in a game doesn't pull you out of it.
 - **Learns your weights:** the helper notes which app you are in while you use keyboard or mouse (not when idle, locked or in a fullscreen game/video; stays on your PC, 14 days). After 5 active hours, Start menu → **Tile Windows suggestions** shows better weights and applies them only if you say yes.
+- **Preview:** hold Ctrl+Alt+W and every monitor shows boxes with the app names where the windows will go; let go to arrange, press Esc while holding to cancel. A short tap arranges right away.
 - **Pairs stay together:** apps you list as a pair (say editor + terminal) always end up next to each other on the same monitor.
 - **Reminds you about new apps:** apps it doesn't know yet are listed in `settings.json` with a notification, so you can give them a weight.
 - Works with any number of monitors, resolutions and mixed display scaling.
