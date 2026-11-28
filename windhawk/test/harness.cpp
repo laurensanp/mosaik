@@ -104,7 +104,7 @@ static int g_failures = 0;
 #define CHECK(cond, what)                      \
     do {                                       \
         if (!(cond)) {                         \
-            HarnessLog(L"FAIL: %s", L"" what); \
+            HarnessLog(L"FAIL: %ls", L"" what); \
             g_failures++;                      \
         }                                      \
     } while (0)
@@ -322,6 +322,88 @@ static void TestUsage() {
     g_values.clear();
 }
 
+// Pairs: settings, monitor groups, side by side, suggestions.
+static void TestPairs() {
+    g_testSettings[L"pairs[0]"] = L"Code + Spotify";
+    g_testSettings[L"pairs[1]"] = L"code, discord";
+    g_testSettings[L"pairs[2]"] = L"lonely";
+    auto s = LoadSettings();
+    CHECK(s->partners[L"code"] == L"spotify" &&
+              s->partners[L"spotify"] == L"code" &&
+              !s->partners.contains(L"discord") &&
+              !s->partners.contains(L"lonely"),
+          "pairs: first pair wins, one app alone is skipped");
+    g_values[L"learnedPairs"] = L"chrome\tslack\n";
+    CHECK(LoadSettings()->partners[L"slack"] == L"chrome",
+          "accepted pair suggestions count");
+    g_values.clear();
+    g_testSettings.erase(L"pairs[0]");
+    g_testSettings.erase(L"pairs[1]");
+    g_testSettings.erase(L"pairs[2]");
+
+    auto item = [](int id, double w, const wchar_t* name) {
+        Item it;
+        it.hwnd = (HWND)(INT_PTR)id;
+        it.w = w;
+        it.name = name;
+        return it;
+    };
+    // Spotify (2) would go to the second monitor; paired with Code (5) it
+    // joins Code on the main monitor, right after it.
+    std::vector<Item> items = {item(1, 5, L"code"), item(2, 4, L"claude"),
+                               item(3, 2.5, L"discord"),
+                               item(4, 2, L"spotify")};
+    LinkPairs(items, {{L"code", L"spotify"}, {L"spotify", L"code"}});
+    CHECK(items[0].partner == items[3].hwnd && items[3].partner == items[0].hwnd,
+          "pair linked");
+    auto g = GetMonitorGroups(items, 2);
+    CHECK(g[0].size() == 3 && g[0][0].name == L"code" &&
+              g[0][1].name == L"spotify" && g[1].size() == 1,
+          "a pair goes to the monitor of its more important app, together");
+
+    // Apps 1 and 2 of four often end up bottom left and top right (not
+    // touching); as a pair they must share an edge, with all four shown.
+    int apart = 0;
+    for (auto w : std::vector<std::vector<double>>{
+             {5, 4, 4, 2}, {5, 4.5, 2.5, 2}, {3, 3, 3, 3}}) {
+        LayoutRequest r;
+        r.w = w;
+        r.width = 1896;
+        r.height = 1014;
+        r.gap = 12;
+        r.minW = 500;
+        r.minH = 300;
+        for (unsigned seed = 0; seed <= 20; seed++) {
+            r.seed = seed;
+            r.pairs.clear();
+            Layout free = GetBestLayout(r);
+            apart += !Touch(free.slots[1], free.slots[2]);
+            r.pairs = {{1, 2}};
+            Layout L = GetBestLayout(r);
+            CHECK(LayoutOk(L, 4) && L.count == free.count &&
+                      Touch(L.slots[1], L.slots[2]),
+                  "paired apps share an edge, no app less shown");
+        }
+    }
+    CHECK(apart > 0, "the pair case is a real one");
+
+    Usage u;
+    u.time[L"code"] = 6 * 3600;
+    u.switches[L"chrome|code"] = 80;
+    u.switches[L"code|discord"] = 60;
+    u.switches[L"discord|spotify"] = 55;
+    u.switches[L"slack|zoom"] = 20;
+    u.switches[L"javaw|steam"] = 90;
+    auto list = SuggestPairs(u, *LoadSettings());
+    CHECK(list.size() == 2 && list[0].first == L"chrome" &&
+              list[0].second == L"code" && list[1].first == L"discord" &&
+              list[1].second == L"spotify",
+          "pair suggestions: most switches, each app once, no weight 0");
+    u.time[L"code"] = 3600;
+    CHECK(SuggestPairs(u, *LoadSettings()).empty(),
+          "no pair suggestions before 5 active hours");
+}
+
 // ---- live test with real windows and hotkeys ----
 static void PressHotkey(WORD key) {
     INPUT in[6] = {};
@@ -518,6 +600,7 @@ int wmain(int argc, wchar_t** argv) {
         TestSettings();
         TestLayout();
         TestUsage();
+        TestPairs();
     } else {
         CreateDirectory(L"screenshots", nullptr);
         TestLive();

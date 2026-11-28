@@ -79,6 +79,11 @@ you press the hotkey, so windows stay free to move in between.
   changes unless you click **Yes**; **No** asks again in a few days. Accepted
   weights win over the App weights list; turn the setting off to use only the
   list.
+* **Pairs:** apps that belong together, e.g. `Code + chrome`: they go to the
+  same monitor (the one of the more important app) and get slots that share an
+  edge whenever that's possible without minimizing another app. With Learn
+  weights on, apps you often switch between are suggested as pairs in the
+  same question.
 
 Windows of apps running as administrator (e.g. Task Manager) can't be moved by
 a normal app, so they are left out and the other windows are arranged without
@@ -174,6 +179,12 @@ Also available as a standalone PowerShell version:
     After about 5 active hours a tile hotkey press asks whether to use weights
     that match; nothing changes unless you click Yes. Weights you accepted win
     over the App weights list; turn this off to use only the list.
+- pairs: [""]
+  $name: Pairs
+  $description: >-
+    Apps that belong together, kept side by side on one monitor: two process
+    names per entry, e.g. "Code + chrome". An app keeps its first pair. With
+    Learn weights on, apps you often switch between are suggested too.
 */
 // ==/WindhawkModSettings==
 
@@ -213,7 +224,19 @@ struct Settings {
     std::vector<std::wstring> mainScreenApps;
     std::vector<std::wstring> gameFolders;
     bool learnWeights = true;
+    // Both directions: "code" -> "chrome" and "chrome" -> "code".
+    std::map<std::wstring, std::wstring> partners;
 };
+
+// Adds the pair unless one of them already has a partner.
+void AddPair(Settings* s, const std::wstring& a, const std::wstring& b) {
+    if (a.empty() || b.empty() || a == b || s->partners.contains(a) ||
+        s->partners.contains(b)) {
+        return;
+    }
+    s->partners[a] = b;
+    s->partners[b] = a;
+}
 
 std::wstring ToLower(std::wstring s) {
     for (auto& c : s) {
@@ -348,6 +371,23 @@ std::shared_ptr<Settings> LoadSettings() {
         for (const auto& [app, weight] :
              ParseNumbers(ReadValue(L"learnedWeights"))) {
             s->weights[app] = weight;
+        }
+    }
+    for (const auto& entry : ReadListSetting(L"pairs")) {
+        size_t cut = entry.find_first_of(L"+,");
+        if (cut == std::wstring::npos) {
+            Wh_Log(L"Pair \"%s\" needs two apps, e.g. Code + chrome",
+                   entry.c_str());
+            continue;
+        }
+        AddPair(s.get(), Trim(entry.substr(0, cut)),
+                Trim(entry.substr(cut + 1)));
+    }
+    if (s->learnWeights) {
+        for (const auto& line : ParseLines(ReadValue(L"learnedPairs"))) {
+            if (line.size() == 2) {
+                AddPair(s.get(), line[0], line[1]);
+            }
         }
     }
     return s;
@@ -533,7 +573,18 @@ struct LayoutRequest {
     // one, in columns, not mirrored: what the layout tests check against.
     unsigned seed = 0;
     std::wstring avoid;
+    // Apps (indices) that should share an edge when both are shown.
+    std::vector<std::pair<int, int>> pairs;
 };
+
+// The two slots share (part of) an edge.
+bool Touch(const Slot& a, const Slot& b) {
+    bool sideBySide = (a[0] + a[2] == b[0] || b[0] + b[2] == a[0]) &&
+                      a[1] < b[1] + b[3] && b[1] < a[1] + a[3];
+    bool stacked = (a[1] + a[3] == b[1] || b[1] + b[3] == a[1]) &&
+                   a[0] < b[0] + b[2] && b[0] < a[0] + a[2];
+    return sideBySide || stacked;
+}
 
 // Best arrangement for one monitor: columns side by side, apps stacked inside
 // them, whatever fits best. Tries every split of the first k apps into columns
@@ -563,7 +614,6 @@ Layout GetBestLayout(LayoutRequest req) {
     // More than 20 apps on one monitor can't be readable anyway, and the
     // number of splits doubles with each app.
     for (int k = std::min({n, maxCols * maxRows, 20}); k >= 1; k--) {
-        double bestScore = -std::numeric_limits<double>::infinity();
         std::vector<Candidate> found;
         for (auto [rows, mirrored] : styles) {
             int nCols = rows ? maxRows : maxCols;
@@ -639,9 +689,29 @@ Layout GetBestLayout(LayoutRequest req) {
                 }
                 std::wstring sig = LayoutSig(slots, k);
                 found.push_back({std::move(slots), score, std::move(sig)});
-                bestScore = std::max(bestScore, score);
             }
         }
+        // Keeps only the candidates that pass, unless none does.
+        auto prefer = [&](auto passes) {
+            std::vector<Candidate> kept;
+            for (const auto& f : found) {
+                if (passes(f)) {
+                    kept.push_back(f);
+                }
+            }
+            if (!kept.empty()) {
+                found = std::move(kept);
+            }
+        };
+        // Pairs share an edge (never at the cost of an app shown).
+        prefer([&](const Candidate& f) {
+            for (auto [a, b] : req.pairs) {
+                if (a < k && b < k && !Touch(f.slots[a], f.slots[b])) {
+                    return false;
+                }
+            }
+            return true;
+        });
         if (found.empty()) {
             continue;
         }
@@ -654,19 +724,13 @@ Layout GetBestLayout(LayoutRequest req) {
         if (k == 2) {
             // Two apps: only side by side (they just swap sides), unless that
             // doesn't fit.
-            std::vector<Candidate> side;
-            for (const auto& f : found) {
-                if (f.slots[0][1] == f.slots[1][1]) {
-                    side.push_back(f);
-                }
-            }
-            if (!side.empty()) {
-                found = std::move(side);
-                bestScore = -std::numeric_limits<double>::infinity();
-                for (const auto& f : found) {
-                    bestScore = std::max(bestScore, f.score);
-                }
-            }
+            prefer([](const Candidate& f) {
+                return f.slots[0][1] == f.slots[1][1];
+            });
+        }
+        double bestScore = -std::numeric_limits<double>::infinity();
+        for (const auto& f : found) {
+            bestScore = std::max(bestScore, f.score);
         }
 
         double total = 0;
@@ -705,12 +769,37 @@ struct Item {
     int minW = 0;
     int minH = 0;
     int comfortW = 800;
+    // Lowercase process name.
+    std::wstring name;
+    // The window of its pair partner (see Pairs), if open.
+    HWND partner = nullptr;
 };
+
+// Links the first window of each app with the first window of its partner.
+void LinkPairs(std::vector<Item>& items,
+               const std::map<std::wstring, std::wstring>& partners) {
+    for (auto& a : items) {
+        auto p = partners.find(a.name);
+        if (a.partner || p == partners.end()) {
+            continue;
+        }
+        for (auto& b : items) {
+            if (&b != &a && !b.partner && b.name == p->second) {
+                a.partner = b.hwnd;
+                b.partner = a.hwnd;
+                break;
+            }
+        }
+    }
+}
 
 // Which monitor each app goes to. `items`: sorted most-used first;
 // `screenCount`: monitors (0 = main). The main monitor gets the main screen
 // apps alone if one is open, else only weight 3+ apps (or the most-used one if
-// none); the rest spread over the other monitors by weight.
+// none); the rest spread over the other monitors by weight. A pair goes where
+// its more important app goes (not next to a main screen app), and in each
+// group partners come one after the other, so the layout can keep them side
+// by side.
 std::vector<std::vector<Item>> GetMonitorGroups(const std::vector<Item>& items,
                                                 int screenCount) {
     std::vector<std::vector<Item>> groups(screenCount);
@@ -735,21 +824,60 @@ std::vector<std::vector<Item>> GetMonitorGroups(const std::vector<Item>& items,
         direct.assign(items.size(), true);
     }
     std::vector<double> load(screenCount);
+    // Window -> (monitor, main screen app).
+    std::map<HWND, std::pair<int, bool>> placed;
     for (size_t i = 0; i < items.size(); i++) {
-        if (direct[i]) {
-            groups[0].push_back(items[i]);
-            continue;
-        }
-        int m = 1;
-        for (int j = 2; j < screenCount; j++) {
-            if (load[j] < load[m]) {
-                m = j;
+        const Item& it = items[i];
+        auto partner = it.partner ? placed.find(it.partner) : placed.end();
+        int m = 0;
+        if (partner != placed.end() && !it.solo && !partner->second.second) {
+            m = partner->second.first;
+        } else if (!direct[i]) {
+            m = 1;
+            for (int j = 2; j < screenCount; j++) {
+                if (load[j] < load[m]) {
+                    m = j;
+                }
             }
         }
-        groups[m].push_back(items[i]);
-        load[m] += items[i].w;
+        groups[m].push_back(it);
+        placed[it.hwnd] = {m, it.solo};
+        if (m) {
+            load[m] += it.w;
+        }
+    }
+    for (auto& g : groups) {
+        for (size_t i = 0; i + 1 < g.size(); i++) {
+            HWND partner = g[i].partner;
+            auto it = std::find_if(g.begin() + i + 1, g.end(),
+                                   [&](const Item& x) {
+                                       return partner && x.hwnd == partner;
+                                   });
+            if (it != g.end()) {
+                std::rotate(g.begin() + i + 1, it, it + 1);
+            }
+        }
     }
     return groups;
+}
+
+// The apps of one monitor's group into the request (sizes scaled for the
+// monitor); partners are next to each other in the group.
+void SetApps(LayoutRequest& req, const std::vector<Item>& g, double scale) {
+    req.w.clear();
+    req.needW.clear();
+    req.needH.clear();
+    req.comfortW.clear();
+    req.pairs.clear();
+    for (int i = 0; i < (int)g.size(); i++) {
+        req.w.push_back(g[i].w);
+        req.needW.push_back(g[i].minW);
+        req.needH.push_back(g[i].minH);
+        req.comfortW.push_back((int)std::lround(g[i].comfortW * scale));
+        if (i && g[i].partner && g[i].partner == g[i - 1].hwnd) {
+            req.pairs.push_back({i - 1, i});
+        }
+    }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
@@ -835,6 +963,56 @@ std::vector<WeightSuggestion> SuggestWeights(
             std::round((1 + 4 * std::sqrt(sec / top)) * 2) / 2;
         if (std::abs(suggested - old) >= 1) {
             list.push_back({app, old, suggested});
+        }
+    }
+    return list;
+}
+
+double TotalTime(const Usage& usage) {
+    double total = 0;
+    for (const auto& [app, sec] : usage.time) {
+        total += sec;
+    }
+    return total;
+}
+
+// Apps you often switch between (50 times or more, after 5 active hours) as
+// pairs: most switches first, at most 3, each app in one pair, none that
+// already has a partner or weight 0.
+std::vector<std::pair<std::wstring, std::wstring>> SuggestPairs(
+    const Usage& usage,
+    const Settings& settings,
+    double minSeconds = 5 * 3600) {
+    std::vector<std::pair<std::wstring, std::wstring>> list;
+    if (TotalTime(usage) < minSeconds) {
+        return list;
+    }
+    std::vector<std::pair<std::wstring, double>> bySwitches(
+        usage.switches.begin(), usage.switches.end());
+    std::stable_sort(bySwitches.begin(), bySwitches.end(),
+                     [](const auto& a, const auto& b) {
+                         return a.second > b.second;
+                     });
+    std::vector<std::wstring> taken;
+    auto free = [&](const std::wstring& app) {
+        auto w = settings.weights.find(app);
+        return !Contains(taken, app) && !settings.partners.contains(app) &&
+               (w == settings.weights.end() || w->second > 0);
+    };
+    for (const auto& [pair, count] : bySwitches) {
+        size_t bar = pair.find(L'|');
+        if (count < 50 || list.size() >= 3) {
+            break;
+        }
+        if (bar == std::wstring::npos) {
+            continue;
+        }
+        std::wstring a = pair.substr(0, bar);
+        std::wstring b = pair.substr(bar + 1);
+        if (free(a) && free(b)) {
+            list.push_back({a, b});
+            taken.push_back(a);
+            taken.push_back(b);
         }
     }
     return list;
@@ -1094,6 +1272,7 @@ void TileWindows(const Settings& settings) {
         item.w = app.w;
         item.solo = Contains(settings.mainScreenApps, app.name);
         item.comfortW = Contains(settings.wideApps, app.name) ? 1280 : 800;
+        item.name = app.name;
         items.push_back(item);
     }
     if (items.empty()) {
@@ -1101,6 +1280,7 @@ void TileWindows(const Settings& settings) {
     }
     std::stable_sort(items.begin(), items.end(),
                      [](const Item& a, const Item& b) { return a.w > b.w; });
+    LinkPairs(items, settings.partners);
     SaveForUndo(items);
 
     auto groups = GetMonitorGroups(items, (int)screens.size());
@@ -1134,16 +1314,7 @@ void TileWindows(const Settings& settings) {
         // remembered and the layout is worked out again.
         size_t count = 0;
         for (int pass = 0; pass < 8 && !g.empty(); pass++) {
-            req.w.clear();
-            req.needW.clear();
-            req.needH.clear();
-            req.comfortW.clear();
-            for (const auto& it : g) {
-                req.w.push_back(it.w);
-                req.needW.push_back(it.minW);
-                req.needH.push_back(it.minH);
-                req.comfortW.push_back((int)std::lround(it.comfortW * scale));
-            }
+            SetApps(req, g, scale);
             Layout layout = GetBestLayout(req);
             g_lastSigs[m] = layout.sig;
             count = std::min((size_t)layout.count, g.size());
@@ -1387,15 +1558,28 @@ HANDLE g_problemThread;
 // The question about suggestions.
 HANDLE g_askThread;
 
+struct Suggestions {
+    std::vector<WeightSuggestion> weights;
+    std::vector<std::pair<std::wstring, std::wstring>> pairs;
+};
+
 DWORD WINAPI AskSuggestions(void* param) {
-    std::unique_ptr<std::vector<WeightSuggestion>> list(
-        (std::vector<WeightSuggestion>*)param);
+    std::unique_ptr<Suggestions> list((Suggestions*)param);
     std::wstring text =
-        L"Tile Windows noted how long you actively used your apps in the last "
-        L"14 days. Weights that match:\n\n";
-    for (const auto& s : *list) {
+        L"Tile Windows noted how you actively used your apps in the last 14 "
+        L"days.\n";
+    if (!list->weights.empty()) {
+        text += L"\nWeights that match:\n";
+    }
+    for (const auto& s : list->weights) {
         text += L"    " + s.app + L":  " + NumberText(s.old) + L"  ->  " +
                 NumberText(s.suggested) + L"\n";
+    }
+    if (!list->pairs.empty()) {
+        text += L"\nApps you often switch between, to keep side by side:\n";
+    }
+    for (const auto& [a, b] : list->pairs) {
+        text += L"    " + a + L" + " + b + L"\n";
     }
     text +=
         L"\nUse them? (No: asked again in a few days. Turn off \"Learn "
@@ -1406,11 +1590,17 @@ DWORD WINAPI AskSuggestions(void* param) {
         return 0;
     }
     auto learned = ParseNumbers(ReadValue(L"learnedWeights"));
-    for (const auto& s : *list) {
+    for (const auto& s : list->weights) {
         learned[s.app] = s.suggested;
     }
     Wh_SetStringValue(L"learnedWeights", NumbersText(learned).c_str());
-    Wh_Log(L"Learned weights:\n%s", NumbersText(learned).c_str());
+    std::wstring pairs = ReadValue(L"learnedPairs");
+    for (const auto& [a, b] : list->pairs) {
+        pairs += a + L"\t" + b + L"\n";
+    }
+    Wh_SetStringValue(L"learnedPairs", pairs.c_str());
+    Wh_Log(L"Learned weights:\n%s\nLearned pairs:\n%s",
+           NumbersText(learned).c_str(), pairs.c_str());
     ReloadSettings();
     return 0;
 }
@@ -1424,12 +1614,14 @@ void MaybeAskSuggestions(const Settings& settings) {
         IsFullscreen(GetForegroundWindow())) {
         return;
     }
-    auto list = SuggestWeights(LoadRecentUsage(), settings.weights);
-    if (list.empty()) {
+    Usage usage = LoadRecentUsage();
+    auto* param = new Suggestions{SuggestWeights(usage, settings.weights),
+                                  SuggestPairs(usage, settings)};
+    if (param->weights.empty() && param->pairs.empty()) {
+        delete param;
         return;
     }
     Wh_SetIntValue(L"askedDay", today);
-    auto* param = new std::vector<WeightSuggestion>(std::move(list));
     g_askThread = CreateThread(nullptr, 0, AskSuggestions, param, 0, nullptr);
     if (!g_askThread) {
         delete param;

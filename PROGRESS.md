@@ -12,11 +12,11 @@ Names chosen by the user (2026-11-28): tile-windows -> **Mosaik**, claude-github
 | 2 | Hold the hotkey = preview, release = arrange, Esc = cancel | todo |
 | 3 | Screen-share guard (StreamApps / PrivateApps) | todo |
 | 4 | Dock memory (monitor set changes) | todo |
-| 5 | Pairs (setting + suggestions from switch counts) | todo |
+| 5 | Pairs (setting + suggestions from switch counts) | done (harness: setting parse, accepted pairs, monitor groups, shared edge over 3 cases x 21 seeds, suggestions; compiles). Live test open |
 
 ## How it's built and checked (no live Windhawk test by agents)
 
-- Compile check: Windhawk's own clang (`C:\Program Files\Windhawk\Compilerin\clang++.exe`) with `-fsyntax-only`, 64 and 32 bit against `test/stub` + `test/windhawk_api_stub.h` (as CI does) and once with Windhawk's `compile_flags.txt` + its real `include/windhawk_api.h`.
+- Compile check: Windhawk's own clang (`C:\Program Files\Windhawk\Compiler\bin\clang++.exe`) with `-fsyntax-only`, 64 and 32 bit against `test/stub` + `test/windhawk_api_stub.h` (as CI does) and once with Windhawk's `compile_flags.txt` + its real `include/windhawk_api.h`.
 - Harness: `settings.txt` from the settings block (pyyaml isn't installed here and wasn't downloaded: same flattening done with a js-yaml already on disk), harness built with the same clang, `harness.exe settings.txt layout`.
 
 ## 1. Learned weights (done)
@@ -26,3 +26,11 @@ Names chosen by the user (2026-11-28): tile-windows -> **Mosaik**, claude-github
 - Suggestions like the PS version: most-used app 5, others 1 + 4*sqrt(time/top), steps of 0.5, only changes >= 1, nothing before 5 active hours, weight-0 apps never.
 - Confirmation (Windhawk has no prompt UI): after a tile hotkey press (you're at the desk; the hotkey gives the process the right to show a window in front), at most every 3 days and never over a fullscreen window, a Yes/No message box on its own thread lists `app: old -> new`; **No is the default button**. Yes stores them in `learnedWeights` and reloads settings; they win over the App weights list. Setting `learnWeights` (default on) off: no tracking, no questions, accepted weights ignored.
 - Test by hand: use the PC normally with the mod on until 5+ active hours are collected, then press Ctrl+Alt+W: the question should come (only if some weight is off by 1 or more). No -> nothing changes, no question for 3 days. Yes -> the Windhawk log shows "Learned weights" and the next Ctrl+Alt+W uses them. Leave the PC idle / locked / in a fullscreen game for an hour: that hour must not show up (compare the usage values in the mod's storage before and after, if Windhawk shows them). Turn "Learn weights" off: the accepted weights stop counting.
+
+## 5. Pairs (done)
+
+- Setting `pairs`: entries like `Code + chrome` (or `Code, chrome`), lowercased; an app keeps its first pair; accepted suggestions are stored in `learnedPairs` (only used while Learn weights is on).
+- Layout math: the first window of each app is linked to the first window of its partner (`LinkPairs`). `GetMonitorGroups` puts the partner on the monitor of the more important one (not next to a main screen app, which stays alone) and right after it in that group; `GetBestLayout` then prefers candidates where the two slots share an edge (`Touch`), but never shows fewer apps for it (if no layout of that size can, the pair is ignored for that press).
+- Suggestions: switch counts from the tracker (feature 1), after 5 active hours, pairs with 50+ switches in 14 days, most first, at most 3, each app once, none that already has a partner or weight 0. Asked in the same Yes/No box as the weights.
+- Harness also prints failing check names right now (`%ls`; `%s` printed only the first letter with this compiler).
+- Test by hand: set Pairs to `Code + Spotify` (or two apps you have open, one weight 3+, one below), two monitors: Ctrl+Alt+W puts both on the main monitor, touching; press a few times: always touching. With one monitor and many apps: still touching unless that would minimize another app.
