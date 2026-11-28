@@ -2,6 +2,7 @@
 // Usage: TileWindowsHotkeys.exe "CTRL+ALT+W" "C:\...\Tile-Windows.ps1" "CTRL+ALT+R" "C:\...\Restore-Windows.ps1"
 // A pair "START" "C:\...\Restore-Windows.ps1" runs that script once with -Startup when the helper starts (at sign-in).
 // Each pressed hotkey runs its script in a hidden PowerShell.
+// Pairs "DOCK" "C:\...\Tile-Windows.ps1": when the monitors change and stay the same for ~6 s, runs it with -Dock.
 // In the background it only notes, every 2 s, which app you are in (only while you use keyboard or mouse; stored in
 // usage\<day>.json next to it, 14 days, never sent anywhere; Suggest-Weights.ps1 reads it).
 // (Shortcut-file hotkeys are not used: Explorer often stops reacting to them after the shortcut changes.)
@@ -46,10 +47,11 @@ static class Hotkeys {
         if (!first) return; // already running
         SetProcessDPIAware(); // real pixels, so a fullscreen window matches its monitor
         string ps = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe");
-        string problems = "";
+        string problems = "", dock = null;
         for (int i = 0; i + 1 < args.Length; i += 2) {
             uint mods, vk;
             if (args[i] == "START") { Run(ps, args[i + 1], " -Startup"); continue; }
+            if (args[i] == "DOCK") { dock = args[i + 1]; continue; }
             if (!Parse(args[i], out mods, out vk)) problems += "Can't read the hotkey \"" + args[i] + "\" (use e.g. CTRL+ALT+W).\n";
             else if (!RegisterHotKey(IntPtr.Zero, i / 2 + 1, mods, vk)) problems += args[i] + " is already used by another program.\n";
         }
@@ -57,7 +59,7 @@ static class Hotkeys {
             string text = problems + "Pick another hotkey in settings.json, then run the install command again and choose Update.";
             new Thread(() => MessageBox(IntPtr.Zero, text, "Tile Windows", 0x30)).Start();
         }
-        var watch = new Thread(() => Watch(AppDomain.CurrentDomain.BaseDirectory)); watch.IsBackground = true; watch.Start();
+        var watch = new Thread(() => Watch(AppDomain.CurrentDomain.BaseDirectory, ps, dock)); watch.IsBackground = true; watch.Start();
         MSG msg;
         while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) {
             if (msg.message != 0x0312) continue; // WM_HOTKEY
@@ -133,8 +135,14 @@ static class Hotkeys {
         foreach (var kv in d) { if (!first) sb.Append(','); first = false; sb.Append('"').Append(kv.Key.Replace("\\", "\\\\").Replace("\"", "\\\"")).Append("\":").Append(kv.Value); }
     }
 
-    static void Watch(string dir) {
-        string usage = Path.Combine(dir, "usage"), day = null, prev = null;
+    // Monitor set as text: sorted bounds, so the same monitors always give the same text.
+    static string MonitorKey(List<RECT> monitors) {
+        var list = new List<string>(); foreach (RECT r in monitors) list.Add(r.L + "," + r.T + "," + r.R + "," + r.B);
+        list.Sort(StringComparer.Ordinal); return string.Join(";", list.ToArray());
+    }
+
+    static void Watch(string dir, string ps, string dock) {
+        string usage = Path.Combine(dir, "usage"), day = null, prev = null, current = null, seen = null; int stable = 0;
         var time = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase); var switches = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
         bool dirty = false;
         for (int tick = 0; ; tick++) {
@@ -153,6 +161,10 @@ static class Hotkeys {
                     }
                 }
                 var monitors = Monitors();
+                string set = MonitorKey(monitors); // dock/undock: wait until the new set has stayed the same for 3 samples
+                if (set != seen) { seen = set; stable = 0; }
+                else if (current == null) current = set;
+                else if (set != current && ++stable >= 3) { current = set; if (dock != null) Run(ps, dock, " -Dock"); }
                 string app = ActiveApp(monitors);
                 if (app != null) {
                     int t; time.TryGetValue(app, out t); time[app] = t + 2; dirty = true;

@@ -10,7 +10,7 @@ User's decisions (2026-11-28). Rename and new GitHub presentation come later, af
 | 1 | Learned weights: the hotkey helper measures foreground time per app and suggests weights. User's concern: you may not be actively doing anything, so wrong data. So: only count while there was keyboard/mouse input in the last ~60 s (GetLastInputInfo), and not while the screen is locked or a fullscreen video/game runs; suggestions only after enough data (e.g. 5 active hours), shown in the install menu / a toast, applied only on confirmation. Data stays local | done, live test open (see below) |
 | 2 | Preview: holding the tile hotkey shows the layout (outlines on every monitor), releasing arranges. Esc while holding cancels | done, live test open (see below) |
 | 3 | Screen-share guard: when a streaming/call app shares a screen (Discord, Teams, Zoom, Slack huddles, Google Meet in the browser, OBS, etc.), private apps (WhatsApp, Telegram, Signal, Discord chat when not the one sharing, Outlook...) move off the shared monitor; old layout comes back after. Lists `StreamApps` and `PrivateApps` in settings.json with defaults | todo |
-| 4 | Dock memory: when the number/arrangement of monitors changes (dock/undock), re-arrange automatically, or restore the last layout used with that monitor set | todo |
+| 4 | Dock memory: when the number/arrangement of monitors changes (dock/undock), re-arrange automatically, or restore the last layout used with that monitor set | done, live test open (see below) |
 | 5 | Pairs: apps that belong together stay side by side. User asked how it is decided: `Pairs` list in settings.json, plus suggestions from the usage tracker (apps you switch between most often) | done, live test open (see below) |
 
 Checks after every feature: `powershell -NoProfile -ExecutionPolicy Bypass -File Test.ps1`, and a compile of Hotkeys.cs exactly
@@ -69,6 +69,23 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   boxes over it without leaving fullscreen (not checked; Esc also reaches the app in front).
 - Limits: preview shows ~1 s after the press (PowerShell start + Add-Type); an app with a minimum size bigger than its box can
   still end up differently (second pass), as before.
+
+## 4. Dock memory: done, live test open
+
+- Helper: every 2 s builds a key of the sorted monitor bounds (EnumDisplayMonitors; polling, no hidden window for
+  WM_DISPLAYCHANGE needed). When it differs from the last handled set and has stayed the same for 3 samples (~6-8 s), it runs
+  `Tile-Windows.ps1 -Dock` (new arg pair `"DOCK" "<Tile-Windows.ps1>"`, added by Setup.ps1).
+- Tile-Windows.ps1: after every arrangement saves `docks.json` next to settings (gitignored): key = `Get-MonitorKey` (sorted
+  "x,y,w,h" of the monitors) -> per window H, Name, R (visible rect, null = minimized). With -Dock and a known key,
+  `Get-DockRestore` matches every open window to a saved one (same handle, else same app); if all match they go back to the
+  saved rects (minimized ones minimized), else a fresh arrangement (which is then saved for this set).
+- Verified: Test.ps1 (key independent of order, match by handle then by name, two windows of one app, unknown app = arrange
+  anew); compile + `MonitorKey` by reflection on this PC (2 monitors); dry run with the stub Tiler: `-Dock` twice, the second
+  run placed every window exactly at its docks.json rect.
+- Live test by hand: Update; arrange with 2 monitors; unplug one: ~6-8 s later everything is arranged on the remaining one;
+  plug it back: ~6-8 s later the 2-monitor layout from before comes back. Also: monitors that turn off in standby can count
+  as unplugged (then the same happens on wake, which should look right).
+- Limits: only arrangements made by the tool are remembered (not windows you moved by hand afterwards).
 
 ## Notes
 

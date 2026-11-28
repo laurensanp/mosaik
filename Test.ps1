@@ -95,4 +95,13 @@ foreach ($t in @((Set-Pairs $text (@($pairs) + $ps)), (Set-Pairs ($text -replace
 }
 # Preview: the keys checked while the hotkey is held.
 if ((Get-HotkeyKeys 'CTRL+ALT+W') -join ',' -ne '17,18,87' -or (Get-HotkeyKeys 'win+shift+F2') -join ',' -ne '91,92,16,113') { throw "hotkey keys wrong: $(Get-HotkeyKeys 'win+shift+F2')" }
+# Dock memory: monitor set key ignores order; saved places match the same window, else the same app; unknown window = no restore.
+$r = { param($x, $y, $w, $h) [pscustomobject]@{ X = $x; Y = $y; Width = $w; Height = $h } }
+$k1 = Get-MonitorKey @((& $r 0 0 1920 1080), (& $r -1920 0 1920 1080)); $k2 = Get-MonitorKey @((& $r -1920 0 1920 1080), (& $r 0 0 1920 1080))
+if ($k1 -ne $k2 -or $k1 -eq (Get-MonitorKey @(& $r 0 0 1920 1080))) { throw "monitor key wrong: $k1 / $k2" }
+$saved = @('{"H":11,"Name":"Code","R":[0,0,900,1000]}', '{"H":12,"Name":"chrome","R":[900,0,900,1000]}', '{"H":13,"Name":"chrome","R":null}') | ConvertFrom-Json
+$open = @([pscustomobject]@{ H = [IntPtr]13; Name = 'chrome' }, [pscustomobject]@{ H = [IntPtr]99; Name = 'Code' })
+$b = Get-DockRestore $open $saved; if ($b.Count -ne 2 -or $null -ne $b[0].R -or $b[1].R[2] -ne 900) { throw "dock restore should match window 13 and Code by name" }
+$b = Get-DockRestore @([pscustomobject]@{ H = [IntPtr]14; Name = 'chrome' }, [pscustomobject]@{ H = [IntPtr]15; Name = 'chrome' }) $saved; if ($b.Count -ne 2 -or $b[0] -eq $b[1]) { throw "two chrome windows need two saved places" }
+if ($null -ne (Get-DockRestore @([pscustomobject]@{ H = [IntPtr]1; Name = 'Spotify' }) $saved)) { throw "an unknown app means: arrange anew" }
 "all tests ok"

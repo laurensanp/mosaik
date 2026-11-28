@@ -38,7 +38,7 @@ function New-Shortcut($path, $target, $arguments, $icon, $style = 7) {
 New-Shortcut "$menu\Tile Windows.lnk" $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tile`"" 174
 New-Shortcut "$menu\Restore Windows.lnk" $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$restore`"" 15
 New-Shortcut "$menu\Tile Windows suggestions.lnk" $ps "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Suggest-Weights.ps1')`"" 174 1   # a window: it asks before changing anything
-$helperArgs = "`"$($cfg.Hotkey)`" `"$tile`" `"$($cfg.RestoreHotkey)`" `"$restore`""
+$helperArgs = "`"$($cfg.Hotkey)`" `"$tile`" `"$($cfg.RestoreHotkey)`" `"$restore`" `"DOCK`" `"$tile`""   # DOCK: re-arrange after the monitors change
 New-Shortcut "$startup\Tile Windows Hotkeys.lnk" $exe "$helperArgs `"START`" `"$restore`"" 174   # at sign-in also maximizes apps that reopen in their old tile
 Start-Process $exe $helperArgs
 

@@ -6,3 +6,5 @@ TileWindowsHotkeys.exe
 
 # Usage the hotkey helper records for weight suggestions (stays on your PC)
 usage/
+# Layout remembered per monitor set (dock memory)
+docks.json

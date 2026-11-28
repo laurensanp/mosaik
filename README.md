@@ -7,6 +7,7 @@ Arranges all your open app windows across all monitors with one hotkey, sized by
 - **Never unreadable:** windows don't get smaller than 500×300 (scaled with your display scaling). If too many apps are open, the least important ones are minimized.
 - **Respects apps' own minimum sizes** (Discord, Steam, Spotify can't get very small) and works them into the layout.
 - **Games are left alone** and **keep focus**: pressing the hotkey while in a game doesn't pull you out of it.
+- **Docking:** when you plug in or remove a monitor, windows are re-arranged after a few seconds; with a monitor set you used before, the layout you had with it comes back.
 - **Learns your weights:** the helper notes which app you are in while you use keyboard or mouse (not when idle, locked or in a fullscreen game/video; stays on your PC, 14 days). After 5 active hours, Start menu → **Tile Windows suggestions** shows better weights and applies them only if you say yes.
 - **Preview:** hold Ctrl+Alt+W and every monitor shows boxes with the app names where the windows will go; let go to arrange, press Esc while holding to cancel. A short tap arranges right away.
 - **Pairs stay together:** apps you list as a pair (say editor + terminal) always end up next to each other on the same monitor.
@@ -68,6 +69,7 @@ Any number works as a group, e.g. `"4.5": ["Obsidian"]`. Higher weight = more sp
 | `Restore-Windows.ps1` | What Ctrl+Alt+R runs |
 | `Suggest-Weights.ps1` | Start menu → Tile Windows suggestions: weights from your usage (`usage\` folder), applied after you confirm |
 | `Layout.ps1` | Settings loading and layout math |
+| `docks.json` | Created on your PC: the last layout per monitor set (for docking) |
 | `Native.cs` | Windows calls: find, move, minimize windows |
 | `settings.default.json` | Default settings, copied to `settings.json` on first run |
 | `Test.ps1` | Checks the settings and the layout math without moving windows |

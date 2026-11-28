@@ -33,6 +33,22 @@ function Get-AppInfo([IntPtr]$hwnd, $cfg) {
     [pscustomobject]@{ Name = $name; W = $w; Known = $known }
 }
 
+# Monitor set as text (sorted bounds), the key for the layout remembered per monitor set. $bounds: rectangles.
+function Get-MonitorKey($bounds) { (@($bounds | ForEach-Object { "$($_.X),$($_.Y),$($_.Width),$($_.Height)" }) | Sort-Object) -join ';' }
+
+# Saved positions for the open windows ($items with .H and .Name), from $saved (entries H, Name, R = @(x,y,w,h) or $null =
+# minimized): same window first, else a saved window of the same app. $null if any open window has no saved place.
+function Get-DockRestore($items, $saved) {
+    $used = @{}; $out = @()
+    foreach ($it in $items) {
+        $e = @($saved | Where-Object { [long]$_.H -eq [long]$it.H -and $_.Name -eq $it.Name -and -not $used.ContainsKey($_) })[0]
+        if (-not $e) { $e = @($saved | Where-Object { $_.Name -eq $it.Name -and -not $used.ContainsKey($_) })[0] }
+        if (-not $e) { return $null }
+        $used[$e] = 1; $out += , $e
+    }
+    , $out
+}
+
 # Virtual keys of a hotkey text like "CTRL+ALT+W" (to see whether it is still held). WIN: both Windows keys.
 function Get-HotkeyKeys([string]$text) {
     [int[]]@(foreach ($p in $text.ToUpperInvariant().Split('+')) { $p = $p.Trim()

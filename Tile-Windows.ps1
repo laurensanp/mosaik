@@ -2,6 +2,9 @@
 # Runs on demand from the Start-menu shortcut (Setup.ps1 creates it with the hotkey).
 # Hotkey still held when the layout is worked out: it is shown first (boxes with app names on every monitor) and applied
 # when you let go; Esc while holding cancels. A short tap applies it right away.
+# -Dock (run by the hotkey helper after the monitors changed): the layout last used with these monitors comes back if every
+# open window has a place in it, else everything is arranged anew. Each arrangement is remembered per monitor set (docks.json).
+param([switch]$Dock)
 . "$PSScriptRoot\Layout.ps1"
 $settingsFile = Get-SettingsFile $PSScriptRoot
 $cfg = Read-TileSettings $settingsFile
@@ -35,6 +38,16 @@ if ($pending.Count) {
 if ($items.Count -eq 0) { return }
 # Most-used first; ties keep z-order (PS 5.1 Sort-Object isn't stable, hence Z).
 $items = @($items | Sort-Object -Property @{ e = 'W'; Descending = $true }, @{ e = 'Z' })
+
+$dockFile = Join-Path $PSScriptRoot 'docks.json'; $monKey = Get-MonitorKey @($screens | ForEach-Object { $_.Bounds }); $docks = @{}
+if (Test-Path $dockFile) { try { (Get-Content $dockFile -Raw | ConvertFrom-Json).PSObject.Properties | ForEach-Object { $docks[$_.Name] = @($_.Value) } } catch { } }
+if ($Dock -and $docks.ContainsKey($monKey)) {
+    $back = Get-DockRestore $items $docks[$monKey]
+    if ($back) {
+        for ($i = 0; $i -lt $items.Count; $i++) { $r = $back[$i].R; if ($r) { [void][Tiler]::Place($items[$i].H, $r[0], $r[1], $r[2], $r[3]) } else { [Tiler]::Minimize($items[$i].H) } }
+        [Tiler]::Refocus($focus); return
+    }
+}
 $groups = Get-MonitorGroups $items $screens.Count $cfg.Pairs
 
 # Each press picks another good layout at random (columns, rows, mirrored...), never the one shown last on that monitor.
@@ -105,6 +118,9 @@ for ($m = 0; $m -lt $screens.Count; $m++) { $g = $groups[$m]; $h = $mons[$m].H; 
 }
 
 Set-Content $lastFile $sigs
+$docks[$monKey] = @($items | ForEach-Object { $v = [Tiler]::Visible($_.H)
+    @{ H = [long]$_.H; Name = $_.Name; R = $(if ([Tiler]::IsIconic($_.H)) { $null } else { @($v.L, $v.T, ($v.R - $v.L), ($v.B - $v.T)) }) } })
+try { [IO.File]::WriteAllText($dockFile, ($docks | ConvertTo-Json -Depth 5)) } catch { }
 [Tiler]::Refocus($focus)   # in case Windows moved focus anyway
 
 if ($tip) { while ((Get-Date) -lt $showUntil) { [System.Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 100 }; $tip.Dispose() }
