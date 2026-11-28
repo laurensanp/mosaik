@@ -3,7 +3,7 @@
 Work file so the round can be resumed in a new session. Delete it before merging into main.
 Status per item: todo / doing / done (verified how) / blocked (why).
 
-User's decisions (2026-11-28). Rename and new GitHub presentation come later, after the user picks a design (no rename yet).
+User's decisions (2026-11-28). Renamed to Mosaik after the features (see "Rename to Mosaik").
 
 | # | Feature | Status |
 |---|---|---|
@@ -31,7 +31,7 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   1 + 4*sqrt(time/top time) in 0.5 steps; weight-0 apps never; only changes of 1 or more.
 - Verified: Test.ps1 (usage sum, rule, 5 h minimum, weight 0, rewritten Weights read back); compile + reflection
   (Save/Load round trip, List with fallback, Monitors, ActiveApp returned the app in front).
-- Live test by hand: Update, use the PC; `%LOCALAPPDATA%\TileWindows\usage\<today>.json` grows only while you type/move the
+- Live test by hand: Update, use the PC; `%LOCALAPPDATA%\Mosaik\usage\<today>.json` grows only while you type/move the
   mouse (not while idle > 1 min, locked, or in a fullscreen game). After 5 h open the Start-menu entry, answer n (nothing
   changes), then y (Weights rewritten; Test.ps1 still passes).
 - Left out: no toast when suggestions are ready (you open the Start-menu entry yourself).
@@ -120,9 +120,27 @@ like Setup.ps1 (`Add-Type -TypeDefinition ... -OutputAssembly <temp>\TileWindows
   pattern. (3) New Teams share: if nothing happens, find the sharing bar's title/class (e.g. with a window spy) and add it to
   ShareWindows. (4) With one monitor: WhatsApp minimizes and comes back.
 
+## Rename to Mosaik: done (this repo), rest open
+
+- Names: README (icon `.github/assets/mosaik-icon.png`, tagline), install URL `laurensanp/mosaik`, folder `%LOCALAPPDATA%\Mosaik`,
+  Start menu "Mosaik", "Mosaik restore", "Mosaik suggestions", autostart "Mosaik hotkeys", helper `MosaikHotkeys.exe` (mutex
+  too), event `MosaikTiled`, notification and message box titles, preview form title "Mosaik preview". Script file names stay.
+- Migration (`Move-OldInstall` in Layout.ps1, called by Setup.ps1 before settings.json is created): an old
+  `%LOCALAPPDATA%\TileWindows` gives settings.json, usage\ and docks.json (never over existing files), its Start-menu and
+  autostart entries are removed, its helper and powershell processes started from it are stopped, the folder is deleted.
+  Old installs reach it through the old raw URL (GitHub redirects after the repo rename) -> new install.ps1 -> fresh install
+  into Mosaik -> Setup migrates.
+- Version: there is no version number in the repo, none added.
+- Verified: Test.ps1 (fake old folder + fake menu/startup folders in the scratchpad: copies, no overwrite, shortcuts gone,
+  other shortcut kept, folder deleted, second run finds nothing); Hotkeys.cs compiled like Setup.ps1 into a temp folder,
+  Native.cs loads, all scripts parse. Not run: install.ps1/Setup.ps1 against the real system.
+- Left, each after the user's OK: Windhawk mod rename, merge of the windhawk-mod branch, GitHub repo rename
+  laurensanp/tile-windows -> laurensanp/mosaik (must happen before the new install line works), push, social preview upload
+  by hand (repo Settings, `.github/assets/social-preview.png`).
+
 ## Notes
 
-- Name chosen 2026-11-28: Mosaik (rename after the features). The Windhawk mod gets the same features in worktree C:\Users\laure\git\tile-windows-windhawk (branch feat/windhawk-niche), another agent.
+- Name chosen 2026-11-28: Mosaik (renamed after the features, see above). The Windhawk mod gets the same features in worktree C:\Users\laure\git\tile-windows-windhawk (branch feat/windhawk-niche), another agent.
 
 - PowerShell 5.1 + C# helper (`Hotkeys.cs`, built by Setup.ps1). No admin, nothing to install. Install line and menu stay as in the global rules.
 - Test.ps1 checks settings and layout math; extend it for new logic. Moving the user's real windows is not done by agents without asking.

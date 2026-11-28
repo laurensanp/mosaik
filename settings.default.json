@@ -14,7 +14,7 @@
         "Weights any number": "Any number works as a group, e.g. \"4.5\": [...] to rank apps between 4 and 5.",
         "WideApps": "Apps that need width (videos, websites): they get wide slots (about 1280 px) instead of narrow columns when possible.",
         "MainScreenApps": "Apps that get the whole main monitor to themselves when open (still tiled, not maximized); everything else moves to the other monitors. Optional.",
-        "Pairs": "Apps that belong together, e.g. [\"Code\", \"WindowsTerminal\"]: they go to the same monitor (the more important one's) and side by side or stacked, touching. Start menu > Tile Windows suggestions proposes the apps you switch between most.",
+        "Pairs": "Apps that belong together, e.g. [\"Code\", \"WindowsTerminal\"]: they go to the same monitor (the more important one's) and side by side or stacked, touching. Start menu > Mosaik suggestions proposes the apps you switch between most.",
         "StreamApps": "Apps that can share your screen (calls, streaming, browsers for Google Meet etc.). A share is noticed by a window of one of them: a ShareWindows match or a browser's floating \"... is sharing your screen\" bar. Empty list = guard off.",
         "PrivateApps": "Apps moved off the shared monitor while a share runs (to another monitor, or minimized with one monitor) and put back afterwards. The app that shares stays (e.g. Discord when Discord shares).",
         "ShareWindows": "Window titles or class names (* = anything) that mean a share is running, e.g. Zoom's share toolbar ZPFloatToolbarClass.",

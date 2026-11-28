@@ -32,7 +32,7 @@ if ($pending.Count) {
     $tip = New-Object System.Windows.Forms.NotifyIcon
     $tip.Icon = [System.Drawing.SystemIcons]::Information; $tip.Visible = $true
     $open = $settingsFile; $tip.add_BalloonTipClicked({ Start-Process $open }.GetNewClosure())
-    $tip.ShowBalloonTip(8000, 'Tile Windows: apps without a weight', ($pending -join ', ') + "`nClick to open settings.json and add them to a weight group.", 'Info')
+    $tip.ShowBalloonTip(8000, 'Mosaik: apps without a weight', ($pending -join ', ') + "`nClick to open settings.json and add them to a weight group.", 'Info')
     $showUntil = (Get-Date).AddSeconds(8)   # keep running briefly so a click on the notification still works
 }
 if ($items.Count -eq 0) { return }
@@ -51,7 +51,7 @@ if ($Dock -and $docks.ContainsKey($monKey)) {
 $groups = Get-MonitorGroups $items $screens.Count $cfg.Pairs
 
 # Each press picks another good layout at random (columns, rows, mirrored...), never the one shown last on that monitor.
-$lastFile = Join-Path $env:TEMP 'tile-windows-last.txt'
+$lastFile = Join-Path $env:TEMP 'mosaik-last.txt'
 $last = @(if (Test-Path $lastFile) { Get-Content $lastFile }); $sigs = New-Object string[] $screens.Count
 $mons = @(for ($m = 0; $m -lt $screens.Count; $m++) { $a = $screens[$m].WorkingArea
     # Sizes in settings are at 100% scaling; this monitor may be scaled (e.g. 150% on a 4K laptop).
@@ -70,7 +70,7 @@ $plans = @(for ($m = 0; $m -lt $screens.Count; $m++) { if ($groups[$m].Count) { 
 function Show-Preview {
     for ($m = 0; $m -lt $screens.Count; $m++) { $b = $screens[$m].Bounds; $p = $mons[$m]; $L = $plans[$m]; $g = $groups[$m]
         $f = New-Object Windows.Forms.Form
-        $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.Bounds = $b; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.AutoScaleMode = 'None'
+        $f.Text = 'Mosaik preview'; $f.FormBorderStyle = 'None'; $f.StartPosition = 'Manual'; $f.Bounds = $b; $f.TopMost = $true; $f.ShowInTaskbar = $false; $f.AutoScaleMode = 'None'
         $f.BackColor = [Drawing.Color]::Magenta; $f.TransparencyKey = $f.BackColor; $f.Opacity = 0.85   # magenta = fully see-through
         $boxes = @(if ($L) { for ($j = 0; $j -lt $L.Count; $j++) { $s = $L.Slots[$j]
             @{ R = New-Object Drawing.Rectangle ($s[0] + $p.H - $b.X), ($s[1] + $p.H - $b.Y), ($s[2] - $p.Gap), ($s[3] - $p.Gap); Name = $g[$j].Name } } })
@@ -99,7 +99,7 @@ if (Test-Held) {
     if ($cancel) { if ($tip) { $tip.Dispose() }; return }
 }
 
-try { [Threading.EventWaitHandle]::OpenExisting('TileWindowsTiled').Set() } catch { }   # ends the sign-in default sizing (Restore-Windows.ps1 -Startup)
+try { [Threading.EventWaitHandle]::OpenExisting('MosaikTiled').Set() } catch { }   # ends the sign-in default sizing (Restore-Windows.ps1 -Startup)
 for ($m = 0; $m -lt $screens.Count; $m++) { $g = $groups[$m]; $h = $mons[$m].H; $gap = $mons[$m].Gap
     # If an app refuses to get as small as its slot, its real size is remembered and the layout is worked out again.
     for ($pass = 0; $pass -lt 8 -and $g.Count; $pass++) {

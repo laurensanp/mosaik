@@ -1,4 +1,4 @@
-// Win32 calls for Tile-Windows: find app windows and place them.
+// Win32 calls for Mosaik: find app windows and place them.
 using System; using System.Collections.Generic; using System.Runtime.InteropServices; using System.Text;
 
 public struct RECT { public int L, T, R, B; }

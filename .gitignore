@@ -2,7 +2,7 @@
 settings.json
 
 # Hotkey helper, built by Setup.ps1 from Hotkeys.cs
-TileWindowsHotkeys.exe
+MosaikHotkeys.exe
 
 # Usage the hotkey helper records for weight suggestions (stays on your PC)
 usage/

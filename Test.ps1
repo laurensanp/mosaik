@@ -113,4 +113,16 @@ try {
     [IO.File]::WriteAllText("$tmp\settings.json", $old); $c = Read-TileSettings "$tmp\settings.json"
 } finally { Remove-Item $tmp -Recurse }
 if (@($c.PrivateApps) -notcontains 'WhatsApp' -or @($c.StreamApps) -notcontains 'Zoom' -or @($c.ShareWindows) -notcontains 'ZPFloatToolbarClass' -or $null -eq $c.Pairs) { throw "defaults for newer settings missing" }
+# Rename: an old Tile Windows folder moves over (settings, usage, docks; nothing already there is overwritten), its shortcuts go.
+$tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); $o = "$tmp\TileWindows"; $n = "$tmp\Mosaik"
+New-Item -ItemType Directory "$o\usage", $n, "$tmp\menu", "$tmp\startup" | Out-Null
+try {
+    'x' | Set-Content "$o\Setup.ps1"; '{"mine":1}' | Set-Content "$o\settings.json"; '{}' | Set-Content "$o\docks.json"; '{}' | Set-Content "$o\usage\2026-11-28.json"
+    '{"new":1}' | Set-Content "$n\docks.json"
+    foreach ($f in 'menu\Tile Windows.lnk', 'menu\Restore Windows.lnk', 'menu\Tile Windows suggestions.lnk', 'startup\Tile Windows Hotkeys.lnk', 'menu\Other.lnk') { 'x' | Set-Content "$tmp\$f" }
+    if (-not (Move-OldInstall $o $n "$tmp\menu" "$tmp\startup")) { throw "old install not found" }
+    if ((Test-Path $o) -or (Get-Content "$n\settings.json") -ne '{"mine":1}' -or -not (Test-Path "$n\usage\2026-11-28.json") -or (Get-Content "$n\docks.json") -ne '{"new":1}') { throw "old install not moved over" }
+    if (@(Get-ChildItem "$tmp\menu", "$tmp\startup").Name -join ',' -ne 'Other.lnk') { throw "old shortcuts not removed: $(@(Get-ChildItem "$tmp\menu", "$tmp\startup").Name)" }
+    if (Move-OldInstall $o $n "$tmp\menu" "$tmp\startup") { throw "second run should find nothing" }
+} finally { Remove-Item $tmp -Recurse -Force }
 "all tests ok"

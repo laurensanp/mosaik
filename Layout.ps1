@@ -1,10 +1,25 @@
-# Settings and layout math shared by the scripts. Only Get-AppInfo talks to Windows, so Test.ps1 can check the rest on its own.
+# Settings and layout math shared by the scripts. Only Get-AppInfo and Move-OldInstall touch Windows, so Test.ps1 can check the rest on its own.
 
 # Your settings live in settings.json (not in git). On first run it is created from settings.default.json.
 function Get-SettingsFile([string]$root) {
     $file = Join-Path $root 'settings.json'
     if (-not (Test-Path $file)) { Copy-Item (Join-Path $root 'settings.default.json') $file }
     $file
+}
+
+# Tile Windows was renamed Mosaik. If $old holds an install: settings.json, usage\ and docks.json are copied to $new (never
+# over what is there), its Start-menu/autostart entries ($menu, $startup) and anything still running from it are removed,
+# then the folder is deleted. $true if there was one.
+function Move-OldInstall([string]$old, [string]$new, [string]$menu, [string]$startup) {
+    if (-not (Test-Path "$old\Setup.ps1") -or (Resolve-Path $old).Path -eq (Resolve-Path $new).Path) { return $false }
+    foreach ($n in 'settings.json', 'usage', 'docks.json') { if ((Test-Path "$old\$n") -and -not (Test-Path "$new\$n")) { Copy-Item "$old\$n" $new -Recurse } }
+    Remove-Item "$menu\Tile Windows.lnk", "$menu\Restore Windows.lnk", "$menu\Tile Windows suggestions.lnk", "$startup\Tile Windows Hotkeys.lnk" -ErrorAction SilentlyContinue
+    # the old helper and its sign-in script (Restore-Windows.ps1 -Startup waits for the old helper's event forever)
+    Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'TileWindowsHotkeys.exe'" | Where-Object { $_.CommandLine -like "*$old\*" } |
+        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Start-Sleep -Milliseconds 300
+    Remove-Item -LiteralPath $old -Recurse -Force -ErrorAction SilentlyContinue   # if a file is still in use, the copies above are done anyway
+    $true
 }
 
 # Reads settings.json. Weights come grouped as { "3": ["Code", ...] } and are turned into a lookup: name -> weight

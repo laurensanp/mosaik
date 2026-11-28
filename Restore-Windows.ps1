@@ -9,7 +9,7 @@ $cfg = Read-TileSettings (Get-SettingsFile $PSScriptRoot)
 if (-not ('Tiler' -as [type])) { Add-Type -Path "$PSScriptRoot\Native.cs" }
 
 if ($Startup) {
-    $tiled = New-Object Threading.EventWaitHandle($false, 'ManualReset', 'TileWindowsTiled')   # Tile-Windows.ps1 sets it
+    $tiled = New-Object Threading.EventWaitHandle($false, 'ManualReset', 'MosaikTiled')   # Tile-Windows.ps1 sets it
     [Tiler]::MakeDpiAware(); Add-Type -AssemblyName System.Windows.Forms; $done = @{}
     $max = @($cfg.AtSignIn.Maximized); $min = @($cfg.AtSignIn.Minimized)
     while (-not $tiled.WaitOne(2000)) {   # until Ctrl+Alt+W

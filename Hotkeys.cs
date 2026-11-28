@@ -1,5 +1,5 @@
-// Tiny hotkey helper. Setup compiles it to TileWindowsHotkeys.exe and starts it with Windows.
-// Usage: TileWindowsHotkeys.exe "CTRL+ALT+W" "C:\...\Tile-Windows.ps1" "CTRL+ALT+R" "C:\...\Restore-Windows.ps1"
+// Tiny hotkey helper. Setup compiles it to MosaikHotkeys.exe and starts it with Windows.
+// Usage: MosaikHotkeys.exe "CTRL+ALT+W" "C:\...\Tile-Windows.ps1" "CTRL+ALT+R" "C:\...\Restore-Windows.ps1"
 // A pair "START" "C:\...\Restore-Windows.ps1" runs that script once with -Startup when the helper starts (at sign-in).
 // Each pressed hotkey runs its script in a hidden PowerShell.
 // Pairs "DOCK" "C:\...\Tile-Windows.ps1": when the monitors change and stay the same for ~6 s, runs it with -Dock.
@@ -52,7 +52,7 @@ static class Hotkeys {
     }
 
     static void Main(string[] args) {
-        bool first; var single = new Mutex(true, "TileWindowsHotkeys", out first);
+        bool first; var single = new Mutex(true, "MosaikHotkeys", out first);
         if (!first) return; // already running
         SetProcessDPIAware(); // real pixels, so a fullscreen window matches its monitor
         string ps = Environment.ExpandEnvironmentVariables(@"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe");
@@ -67,7 +67,7 @@ static class Hotkeys {
         }
         if (problems != "") { // shown on its own thread so the hotkeys that did work keep working meanwhile
             string text = problems + "Pick another hotkey in settings.json, then run the install command again and choose Update.";
-            new Thread(() => MessageBox(IntPtr.Zero, text, "Tile Windows", 0x30)).Start();
+            new Thread(() => MessageBox(IntPtr.Zero, text, "Mosaik", 0x30)).Start();
         }
         var watch = new Thread(() => Watch(AppDomain.CurrentDomain.BaseDirectory, ps, dock, guard)); watch.IsBackground = true; watch.Start();
         MSG msg;
