@@ -57,10 +57,38 @@ public static class Tiler {
             var cls = new StringBuilder(256); GetClassName(h, cls, 256);
             if (cls.ToString() == "Progman" || cls.ToString() == "WorkerW") return true;
             uint pid; GetWindowThreadProcessId(h, out pid); if (pid == skipPid) return true;
-            if (IsHungAppWindow(h)) return true;
+            if (IsHungAppWindow(h) || !CanMove(pid)) return true;
             list.Add(h); return true;
         }, IntPtr.Zero);
         return list;
+    }
+
+    [DllImport("kernel32.dll")] static extern IntPtr OpenProcess(uint access, bool inherit, uint pid);
+    [DllImport("kernel32.dll")] static extern IntPtr GetCurrentProcess();
+    [DllImport("kernel32.dll")] static extern bool CloseHandle(IntPtr h);
+    [DllImport("advapi32.dll")] static extern bool OpenProcessToken(IntPtr p, uint access, out IntPtr token);
+    [DllImport("advapi32.dll")] static extern bool GetTokenInformation(IntPtr token, int cls, IntPtr buf, int len, out int ret);
+    [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthority(IntPtr sid, uint n);
+    [DllImport("advapi32.dll")] static extern IntPtr GetSidSubAuthorityCount(IntPtr sid);
+
+    // Integrity level of a process (0 if it can't be read).
+    static int Integrity(IntPtr process) {
+        IntPtr token; if (!OpenProcessToken(process, 8, out token)) return 0;   // TOKEN_QUERY
+        IntPtr buf = Marshal.AllocHGlobal(64); int level = 0, n;
+        if (GetTokenInformation(token, 25, buf, 64, out n)) {   // TokenIntegrityLevel
+            IntPtr sid = Marshal.ReadIntPtr(buf);
+            level = Marshal.ReadInt32(GetSidSubAuthority(sid, (uint)Marshal.ReadByte(GetSidSubAuthorityCount(sid)) - 1));
+        }
+        Marshal.FreeHGlobal(buf); CloseHandle(token); return level;
+    }
+    static readonly int ownIntegrity = Integrity(GetCurrentProcess());
+
+    // Windows doesn't let us move windows of a process above our integrity (an app run as administrator while we aren't).
+    // Left out of the plan, so the preview doesn't show a slot for it that the others then take.
+    public static bool CanMove(uint pid) {
+        int level = 0; IntPtr p = OpenProcess(0x1000, false, pid);   // PROCESS_QUERY_LIMITED_INFORMATION
+        if (p != IntPtr.Zero) { level = Integrity(p); CloseHandle(p); }
+        return level != 0 ? level <= ownIntegrity : ownIntegrity >= 0x3000;   // unreadable: only an elevated process hides like that
     }
 
     // Place so the *visible* frame fills the slot (Win11 adds invisible resize borders around most windows).
