@@ -2,7 +2,7 @@
 // @id              mosaik
 // @name            Mosaik
 // @description     Arrange all open windows across all monitors with one hotkey, sized by how much you use each app
-// @version         2.0.1
+// @version         2.0.2
 // @author          laurensanp
 // @github          https://github.com/laurensanp
 // @homepage        https://github.com/laurensanp/mosaik
@@ -1010,7 +1010,14 @@ std::wstring UsageText(int day, const Usage& usage) {
     return text;
 }
 
-// Adds a stored day to `usage`; returns its day, -1 if there is none.
+// Windhawk's own processes: this mod runs in one, so its preview and question
+// windows would count as an app you use.
+bool IsOwnApp(const std::wstring& app) {
+    return app == L"windhawk" || app == L"windhawk-mod";
+}
+
+// Adds a stored day to `usage` (without Windhawk's own processes, also when
+// stored by an older version); returns its day, -1 if there is none.
 int AddUsage(const std::wstring& text, Usage* usage) {
     auto lines = ParseLines(text);
     if (lines.empty() || lines[0].size() != 2 || lines[0][0] != L"day") {
@@ -1021,6 +1028,11 @@ int AddUsage(const std::wstring& text, Usage* usage) {
             continue;
         }
         double value = wcstod(line[2].c_str(), nullptr);
+        size_t bar = line[1].find(L'|');
+        if (IsOwnApp(line[1].substr(0, bar)) ||
+            (bar != std::wstring::npos && IsOwnApp(line[1].substr(bar + 1)))) {
+            continue;
+        }
         if (line[0] == L"time") {
             usage->time[line[1]] += value;
         } else if (line[0] == L"switch") {
@@ -2194,7 +2206,8 @@ void SampleUsage(const Settings& settings) {
         return;
     }
     AppInfo app = GetAppInfo(fg, settings);
-    if (app.name.empty() || app.w <= 0 || app.name == L"lockapp") {
+    if (app.name.empty() || app.w <= 0 || app.name == L"lockapp" ||
+        IsOwnApp(app.name)) {
         return;
     }
     g_usageToday.time[app.name] += kTickMs / 1000.0;
@@ -2213,12 +2226,16 @@ void SampleUsage(const Settings& settings) {
 enum {
     kHotkeyTile = 1,
     kHotkeyRestore = 2,
+    // Esc while the tile hotkey is held, without and with its modifiers.
+    kHotkeyCancel = 3,
+    kHotkeyCancelMods = 4,
 };
 
 constexpr UINT kMsgReloadSettings = WM_APP + 1;
 
 // The tile hotkey's key (to see when it's released), 0 = none.
 UINT g_tileVk;
+UINT g_tileMods;
 
 std::mutex g_settingsMutex;
 std::shared_ptr<Settings> g_settings;
@@ -2372,6 +2389,7 @@ void RegisterHotkeys(const Settings& settings) {
         }
     }
     g_tileVk = tileVk;
+    g_tileMods = tileMods;
     if (problems.empty()) {
         return;
     }
@@ -2422,6 +2440,8 @@ DWORD RepeatGapMs(bool first) {
 }
 
 void EndHold(bool apply) {
+    UnregisterHotKey(nullptr, kHotkeyCancel);
+    UnregisterHotKey(nullptr, kHotkeyCancelMods);
     KillTimer(nullptr, g_hold.timer);
     g_hold.timer = 0;
     HidePreview();
@@ -2444,6 +2464,14 @@ void OnTileHotkey() {
     g_hold.start = g_hold.lastRepeat = GetTickCount();
     g_hold.repeated = false;
     g_hold.shown = false;
+    // Esc cancels: as a hotkey only while held, so it catches any press, also
+    // with an admin app in front, and doesn't reach the app as well.
+    RegisterHotKey(nullptr, kHotkeyCancel, MOD_NOREPEAT, VK_ESCAPE);
+    RegisterHotKey(nullptr, kHotkeyCancelMods, g_tileMods | MOD_NOREPEAT,
+                   VK_ESCAPE);
+    // If another program has Esc as a hotkey: clears Esc's "pressed since the
+    // last call" bit, so the poll still sees a press shorter than one poll.
+    GetAsyncKeyState(VK_ESCAPE);
     g_hold.timer = SetTimer(nullptr, 0, 30, nullptr);
     if (!g_hold.timer) {
         EndHold(true);
@@ -2453,7 +2481,7 @@ void OnTileHotkey() {
 void OnHoldTimer() {
     DWORD held = GetTickCount() - g_hold.start;
     // 20 s: a key that never reads as released (shouldn't happen) cancels.
-    if ((GetAsyncKeyState(VK_ESCAPE) & 0x8000) || held > 20000) {
+    if ((GetAsyncKeyState(VK_ESCAPE) & 0x8001) || held > 20000) {
         EndHold(false);
     } else if (g_hold.blind
                    ? GetTickCount() - g_hold.lastRepeat >
@@ -2492,6 +2520,12 @@ DWORD WINAPI HotkeyThread(void* readyEvent) {
             }
         } else if (msg.message == WM_TIMER && msg.wParam == g_hold.timer) {
             OnHoldTimer();
+        } else if (msg.message == WM_HOTKEY &&
+                   (msg.wParam == kHotkeyCancel ||
+                    msg.wParam == kHotkeyCancelMods)) {
+            if (g_hold.timer) {
+                EndHold(false);
+            }
         } else if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyTile) {
             OnTileHotkey();
         } else if (msg.message == WM_HOTKEY && msg.wParam == kHotkeyRestore) {

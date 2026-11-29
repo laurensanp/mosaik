@@ -299,6 +299,13 @@ static void TestUsage() {
           "usage survives storing");
     CHECK(AddUsage(L"", &back) == -1 && AddUsage(L"junk", &back) == -1,
           "empty or broken usage is no day");
+    Usage own;
+    CHECK(AddUsage(L"day\t7\ntime\twindhawk\t50\ntime\twindhawk-mod\t9\n"
+                   L"time\tcode\t3\nswitch\tcode|windhawk\t2\n",
+                   &own) == 7 &&
+              own.time.size() == 1 && own.time[L"code"] == 3 &&
+              own.switches.empty(),
+          "Windhawk's own processes are not counted as used apps");
 
     auto weights = LoadSettings()->weights;
     Usage little;
