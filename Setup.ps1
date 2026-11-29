@@ -1,6 +1,7 @@
 # Sets up Mosaik in this folder (run by install.ps1; run again after moving the folder or changing a hotkey):
 #   - moves an old Tile Windows install (%LOCALAPPDATA%\TileWindows) over: settings, usage, dock layouts; then removes it
 #   - creates settings.json from settings.default.json on first run
+#   - removes files of older versions (Share-Guard.ps1)
 #   - builds the small hotkey helper (Hotkeys.cs -> MosaikHotkeys.exe), starts it and starts it with Windows
 #   - adds "Mosaik", "Mosaik restore" and "Mosaik suggestions" to the Start menu (click to run, no hotkey on the shortcut itself)
 # -Uninstall stops the helper and removes the shortcuts and the autostart entry.
@@ -28,6 +29,8 @@ $cfg = Read-TileSettings (Get-SettingsFile $PSScriptRoot)
 $ps = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
 $tile = Join-Path $PSScriptRoot 'Tile-Windows.ps1'; $restore = Join-Path $PSScriptRoot 'Restore-Windows.ps1'
 
+Remove-Item (Join-Path $PSScriptRoot 'Share-Guard.ps1') -ErrorAction SilentlyContinue   # the screen-share guard of older versions
+
 # Build the hotkey helper on this PC (no download of an .exe needed).
 Remove-Item $exe -ErrorAction SilentlyContinue
 Add-Type -TypeDefinition (Get-Content (Join-Path $PSScriptRoot 'Hotkeys.cs') -Raw) -OutputAssembly $exe -OutputType WindowsApplication
@@ -40,7 +43,7 @@ function New-Shortcut($path, $target, $arguments, $icon, $style = 7) {
 New-Shortcut "$menu\Mosaik.lnk" $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$tile`"" 174
 New-Shortcut "$menu\Mosaik restore.lnk" $ps "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$restore`"" 15
 New-Shortcut "$menu\Mosaik suggestions.lnk" $ps "-NoProfile -ExecutionPolicy Bypass -File `"$(Join-Path $PSScriptRoot 'Suggest-Weights.ps1')`"" 174 1   # a window: it asks before changing anything
-$helperArgs = "`"$($cfg.Hotkey)`" `"$tile`" `"$($cfg.RestoreHotkey)`" `"$restore`" `"DOCK`" `"$tile`" `"SHARE`" `"$(Join-Path $PSScriptRoot 'Share-Guard.ps1')`""   # DOCK: re-arrange after the monitors change; SHARE: screen-share guard
+$helperArgs = "`"$($cfg.Hotkey)`" `"$tile`" `"$($cfg.RestoreHotkey)`" `"$restore`" `"DOCK`" `"$tile`""   # DOCK: re-arrange after the monitors change
 New-Shortcut "$startup\Mosaik hotkeys.lnk" $exe "$helperArgs `"START`" `"$restore`"" 174   # at sign-in also maximizes apps that reopen in their old tile
 Start-Process $exe $helperArgs
 

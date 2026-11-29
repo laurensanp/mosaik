@@ -116,40 +116,28 @@ try {
     if ($w -ne 1500 -or $h -ne 500 -or (Update-MinSizes $back 'Discord' $w $h 1.5)) { throw "min size load/scale wrong or creeps: $w x $h" }
     if ((Read-MinSizes "$mf.missing").Count) { throw "missing file should give an empty table" }
 } finally { Remove-Item $mf -ErrorAction SilentlyContinue }
-# Screen-share guard: an older settings.json without the newer lists gets them from settings.default.json.
+# An older settings.json without the newer settings gets them from settings.default.json; keys of removed features
+# (the screen-share guard's StreamApps, PrivateApps, ShareWindows) are ignored.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); New-Item -ItemType Directory $tmp | Out-Null
 try {
     Copy-Item "$PSScriptRoot\settings.default.json" $tmp
-    $old = [IO.File]::ReadAllText("$PSScriptRoot\settings.default.json") -replace '\s*"(StreamApps|PrivateApps|ShareWindows|Pairs)": \[[^\]]*\],', ''
-    if ($old -match '"PrivateApps": \[') { throw "test setup: lists not removed" }
+    $old = [IO.File]::ReadAllText("$PSScriptRoot\settings.default.json") -replace '\s*"Pairs": \[[^\]]*\],', '' -replace '^\{', '{ "StreamApps": ["Discord"], "PrivateApps": ["WhatsApp"], "ShareWindows": ["x"],'
+    if ($old -match '"Pairs": \[' -or $old -notmatch '"PrivateApps"') { throw "test setup: settings not changed" }
     [IO.File]::WriteAllText("$tmp\settings.json", $old); $c = Read-TileSettings "$tmp\settings.json"
 } finally { Remove-Item $tmp -Recurse }
-if (@($c.PrivateApps) -notcontains 'WhatsApp' -or @($c.StreamApps) -notcontains 'Zoom' -or @($c.ShareWindows) -notcontains 'ZPFloatToolbarClass' -or $null -eq $c.Pairs) { throw "defaults for newer settings missing" }
-# Screen-share guard, capture record (helper, Hotkeys.cs compiled in memory, called by reflection; Main never runs): app names
-# from registry key names, "capturing" = started, not stopped since, a StreamApps app, a desktop app still running.
+if ($null -eq $c.Pairs) { throw "defaults for newer settings missing" }
+# Hotkey helper (Hotkeys.cs compiled in memory, called by reflection; Main never runs).
 $hk = Add-Type -TypeDefinition (Get-Content "$PSScriptRoot\Hotkeys.cs" -Raw) -PassThru -WarningAction SilentlyContinue | Where-Object Name -eq 'Hotkeys'
 function Invoke-Helper($name, [object[]]$a) { $hk.GetMethod($name, [Reflection.BindingFlags]'NonPublic,Static').Invoke($null, $a) }
-foreach ($t in @(@('C:#Users#me#AppData#Local#Discord#app-1.0.9#Discord.exe', $false, 'Discord'), @('MSTeams_8wekyb3d8bbwe', $true, 'MSTeams'), @('Microsoft.ScreenSketch_8wekyb3d8bbwe', $true, 'ScreenSketch'))) {
-    $got = Invoke-Helper 'CaptureApp' @($t[0], $t[1]); if ($got -ne $t[2]) { throw "capture record $($t[0]) gave $got" } }
-$stream = [string[]]@('Discord', 'msteams'); $run = [Func[string, bool]] { param($n) $n -eq 'Discord' }
-foreach ($t in @(@('Discord', $false, 200, 100, $true), @('discord', $false, 200, 0, $true), @('Discord', $false, 200, 300, $false), @('Discord', $false, 0, 0, $false),
-        @('Discord', $false, 200, 200, $false), @('Zoom', $false, 200, 100, $false), @('MSTeams', $true, 200, 100, $true), @('Spotify', $true, 200, 100, $false), @('msteams', $false, 200, 100, $false))) {
-    $got = Invoke-Helper 'Capturing' @($t[0], $t[1], [long]$t[2], [long]$t[3], $stream, $run); if ($got -ne $t[4]) { throw "capturing $($t -join ' ') gave $got" } }
 # Usage tracking leaves Mosaik out: the helper's own process (here: this PowerShell) and Mosaik's script windows.
 foreach ($t in @(@([uint32]$PID, 'anything', $true), @([uint32]0, 'Mosaik preview', $true), @([uint32]0, 'Mosaik suggestions', $true), @([uint32]0, 'Code', $false), @([uint32]0, 'Mosaik - Google Chrome', $false))) {
     $got = Invoke-Helper 'IsMosaik' @($t[0], $t[1]); if ($got -ne $t[2]) { throw "IsMosaik $($t[0]) '$($t[1])' gave $got" } }
-$null = Invoke-Helper 'SharingApp' @(, [string[]]@('Discord', 'MSTeams', 'chrome'))   # real registry, read only: must not throw
 # Learning is opt-in: off by default, the helper reads the flag from settings.json before settings.default.json.
 if ($cfg.LearnWeights -ne $false -or $c.LearnWeights -ne $false) { throw "LearnWeights should default to false" }
 $f = [Reflection.BindingFlags]'NonPublic,Static'
 foreach ($t in @(@('', '{"LearnWeights": false}', $false), @('{"LearnWeights": true}', '{"LearnWeights": false}', $true), @('{"_help": {"LearnWeights": "true: ..."}, "LearnWeights": false}', '', $false), @('', '', $false))) {
     $hk.GetField('settings', $f).SetValue($null, $t[0]); $hk.GetField('defaults', $f).SetValue($null, $t[1])
     $got = Invoke-Helper 'Flag' @(, 'LearnWeights'); if ($got -ne $t[2]) { throw "Flag LearnWeights '$($t[0])' / '$($t[1])' gave $got" } }
-# Screen-share guard: while its MosaikSharing event exists, private apps are held (left out of tiling, dock restore, undo).
-if (Test-Sharing) { throw "a guard is running: close the share before testing" }
-if (Test-HeldByGuard 'WhatsApp' $cfg (Test-Sharing)) { throw "not sharing: nothing held" }
-$ev = New-Object Threading.EventWaitHandle($false, 'ManualReset', 'MosaikSharing')
-try { if (-not (Test-Sharing) -or -not (Test-HeldByGuard 'WhatsApp' $cfg $true) -or (Test-HeldByGuard 'Code' $cfg $true)) { throw "sharing: private apps should be held, others not" } } finally { $ev.Dispose() }
 # Rename: an old Tile Windows folder moves over (settings, usage, docks, minsizes; nothing already there is overwritten), its shortcuts go.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); $o = "$tmp\TileWindows"; $n = "$tmp\Mosaik"
 New-Item -ItemType Directory "$o\usage", $n, "$tmp\menu", "$tmp\startup" | Out-Null
