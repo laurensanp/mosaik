@@ -148,12 +148,19 @@ static class Hotkeys {
         if (!GetLastInputInfo(ref li) || unchecked((uint)Environment.TickCount - li.dwTime) > 60000) return null;
         IntPtr d = OpenInputDesktop(0, false, 1); if (d == IntPtr.Zero) return null; CloseDesktop(d); // locked: the input desktop is the secure one
         IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return null;
+        uint pid; GetWindowThreadProcessId(h, out pid); var title = new StringBuilder(256); GetWindowText(h, title, 256);
+        if (IsMosaik(pid, title.ToString())) return null;
         RECT r; GetWindowRect(h, out r);
         foreach (RECT m in monitors) if (r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B) return null;
         string path = PathOf(h); if (path == null) return null;
         foreach (string f in List("GameFolders")) if (path.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0) return null;
         string name = Path.GetFileNameWithoutExtension(path);
         return name == "LockApp" || Has(List("0"), name) ? null : name; // "0": the weight-0 group
+    }
+
+    // Mosaik itself: this helper (its message boxes) and the windows of Mosaik's scripts (preview, suggestions).
+    static bool IsMosaik(uint pid, string title) {
+        return pid == (uint)Process.GetCurrentProcess().Id || title == "Mosaik preview" || title == "Mosaik suggestions";
     }
 
     // usage\<day>.json: {"Time":{"Code":1234,...},"Switches":{"Code|chrome":12,...}} (seconds; switches between two apps).

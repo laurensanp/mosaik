@@ -109,8 +109,11 @@ $fpid = 0; [void][Tiler]::GetWindowThreadProcessId($focus, [ref]$fpid)
 $held = $null; if (-not [Tiler]::CanMove($fpid)) { try { $held = [Threading.EventWaitHandle]::OpenExisting('MosaikHeld') } catch { } }
 function Test-Held { if ($held) { return $held.WaitOne(0) }; foreach ($k in $keys) { if ([Tiler]::KeyDown($k)) { return $true } }; $false }
 if (Test-Held) {
-    $forms = @(Show-Preview); $cancel = $false
-    while (Test-Held) { if ([Tiler]::KeyDown(0x1B)) { $cancel = $true; break }; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }   # 0x1B: Esc
+    $forms = @(Show-Preview)
+    $mods = 0; foreach ($k in $keys) { $mods = $mods -bor [int]@{ 0x11 = 2; 0x12 = 1; 0x10 = 4; 0x5B = 8 }[$k] }   # the held hotkey's MOD_ flags
+    [Tiler]::GrabEsc($mods, $true)
+    while (-not ($cancel = [Tiler]::PumpEsc()) -and (Test-Held)) { Start-Sleep -Milliseconds 20 }   # Esc checked once more after the release
+    [Tiler]::GrabEsc(0, $false)
     foreach ($f in $forms) { $f.Dispose() }
     if ($cancel) { if ($tip) { $tip.Dispose() }; return }
 }

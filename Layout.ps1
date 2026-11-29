@@ -219,13 +219,13 @@ function Update-MinSizes($sizes, [string]$name, [int]$minW, [int]$minH, [double]
 }
 
 # Sums usage\*.json (written by the hotkey helper, last 14 days): Time = seconds you were active in each app,
-# Switches = "A|B" -> how often you switched between the two.
+# Switches = "A|B" -> how often you switched between the two. Mosaik's own helper (counted by older versions) is left out.
 function Get-Usage([string]$dir) {
     $time = @{}; $switches = @{}
     foreach ($f in @(Get-ChildItem (Join-Path $dir 'usage') -Filter *.json -ErrorAction SilentlyContinue)) {
         try { $d = Get-Content $f.FullName -Raw | ConvertFrom-Json } catch { continue }   # a half-written file is skipped
-        foreach ($p in $d.Time.PSObject.Properties) { $time[$p.Name] = [int]$time[$p.Name] + $p.Value }
-        foreach ($p in $d.Switches.PSObject.Properties) { $switches[$p.Name] = [int]$switches[$p.Name] + $p.Value }
+        foreach ($p in $d.Time.PSObject.Properties) { if ($p.Name -eq 'MosaikHotkeys') { continue }; $time[$p.Name] = [int]$time[$p.Name] + $p.Value }
+        foreach ($p in $d.Switches.PSObject.Properties) { if (@($p.Name -split '\|') -contains 'MosaikHotkeys') { continue }; $switches[$p.Name] = [int]$switches[$p.Name] + $p.Value }
     }
     @{ Time = $time; Switches = $switches }
 }
