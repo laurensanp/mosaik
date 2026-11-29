@@ -18,7 +18,7 @@ Arranges all your open app windows across all monitors with one hotkey, sized by
 - **Real undo:** Ctrl+Alt+R puts each window back exactly as it was before the first Ctrl+Alt+W (size, position, maximized or minimized). Pressing Ctrl+Alt+W several times to try layouts doesn't lose that.
 - **Screen-share guard:** while you share your screen (Discord, Teams, Zoom, Google Meet and other sites in Chrome/Edge/Brave...), chat and mail apps move off the shared monitor (or are minimized with one monitor) and come back when the share ends. When Windows only notes that an app captures the screen (Discord, Teams) and no share bar shows which monitor, the main monitor is cleared.
 - **Docking:** when you plug in or remove a monitor, windows are re-arranged after a few seconds; with a monitor set you used before, the layout you had with it comes back.
-- **Learns your weights:** the helper notes which app you are in while you use keyboard or mouse (not when idle, locked or in a fullscreen game/video; stays on your PC, 14 days). After 5 active hours, Start menu → **Mosaik suggestions** shows better weights and applies them only if you say yes.
+- **Learns your weights** (opt-in, `"LearnWeights": true`): the helper notes which app you are in while you use keyboard or mouse (not when idle, locked or in a fullscreen game/video; stays on your PC, 14 days, deleted when you turn it off). After 5 active hours, Start menu → **Mosaik suggestions** shows better weights and applies them only if you say yes.
 - **Preview:** hold Ctrl+Alt+W and every monitor shows boxes with the app names where the windows will go; let go to arrange, press Esc while holding to cancel. A short tap arranges right away.
 - **Pairs stay together:** apps you list as a pair (say editor + terminal) always end up next to each other on the same monitor.
 - **Reminds you about new apps:** apps it doesn't know yet are listed in `settings.json` with a notification, so you can give them a weight.
@@ -56,9 +56,10 @@ Run the install command and choose **Settings**, or edit `settings.json` directl
 | `Weights` | Process names (Task Manager → Details, without `.exe`) grouped by how much you use them. |
 | `WideApps` | Apps that need width (videos, websites). They get wide slots (~1280 px) instead of narrow columns when possible. |
 | `MainScreenApps` | Apps that get the whole main monitor to themselves when open; everything else moves to the other monitors. Optional. |
+| `LearnWeights` | `false` (default): nothing is recorded. `true`: the helper notes how long you actively use each app (`usage\` folder, 14 days) for Mosaik suggestions. Set back to `false` and the folder is deleted. |
 | `Pairs` | Apps that belong together, e.g. `[["Code", "WindowsTerminal"]]`: same monitor, side by side or stacked, touching. Mosaik suggestions proposes the apps you switch between most. |
 | `StreamApps` | Apps that can share your screen. A share is noticed by their share toolbar, the browser's "... is sharing your screen" bar, or Windows' own record that the app is capturing the screen (then the main monitor counts as shared). Empty = guard off. |
-| `PrivateApps` | Apps moved off the shared monitor during a share and put back afterwards (not the app that shares). |
+| `PrivateApps` | Apps moved off the shared monitor during a share and put back afterwards (not the app that shares). During a share the hotkeys, undo and docking leave them where they are. |
 | `ShareWindows` | Window titles or class names (`*` = anything) that mean a share is running, e.g. Zoom's `ZPFloatToolbarClass`. |
 | `AtSignIn` | After you sign in, apps open at a plain default size until you press the tile hotkey. `Maximized` apps open maximized instead, `Minimized` apps stay minimized. Optional. |
 | `GameFolders` | Anything started from these folders counts as a game and is never touched. |

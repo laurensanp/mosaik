@@ -17,9 +17,11 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | Sort-Object { -[int]$_.
 $mainX = $screens[0].Bounds.X
 
 # Weigh each open window; weight 0 and anything from a game folder is left alone.
-$z = 0; $unknown = New-Object System.Collections.ArrayList
+# While a screen share is guarded, private apps stay where the guard put them.
+$z = 0; $unknown = New-Object System.Collections.ArrayList; $sharing = Test-Sharing
 $items = @([Tiler]::AppWindows([uint32]$PID) | ForEach-Object { $app = Get-AppInfo $_ $cfg
     if ($app.Name -and -not $app.Known) { [void]$unknown.Add($app.Name) }
+    if (Test-HeldByGuard $app.Name $cfg $sharing) { $app.W = 0 }
     $comfort = if (@($cfg.WideApps) -contains $app.Name) { 1280 } else { 800 }   # wide apps (videos, websites) prefer wide slots
     if ($app.W -gt 0) { [pscustomobject]@{ H = $_; Name = $app.Name; W = $app.W; Z = $z; Solo = @($cfg.MainScreenApps) -contains $app.Name; MinW = 0; MinH = 0; ComfortW = $comfort } }; $z++ })
 

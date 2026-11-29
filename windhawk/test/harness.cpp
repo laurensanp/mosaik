@@ -287,6 +287,8 @@ static void TestLayout() {
 
 // Learned weights: stored usage, suggestions, accepted weights.
 static void TestUsage() {
+    CHECK(!LoadSettings()->learnWeights, "Learn weights is opt-in (off)");
+    g_testSettings[L"learnWeights"] = L"1";
     Usage u;
     u.time[L"code"] = 4 * 3600;
     u.time[L"discord"] = 2 * 3600;
@@ -297,6 +299,9 @@ static void TestUsage() {
     CHECK(AddUsage(UsageText(1234, u), &back) == 1234 &&
               back.time == u.time && back.switches == u.switches,
           "usage survives storing");
+    CHECK(UsageText(1234, u).find(L'\n') == std::wstring::npos &&
+              UsageText(1234, u).find(kRecordEnd) != std::wstring::npos,
+          "stored values have no line breaks (portable Windhawk's INI file)");
     CHECK(AddUsage(L"", &back) == -1 && AddUsage(L"junk", &back) == -1,
           "empty or broken usage is no day");
     Usage own;
@@ -319,13 +324,39 @@ static void TestUsage() {
               list[0].old == 2.5 && list[0].suggested == 4,
           "suggests discord 4, nothing else");
 
+    CHECK(UserValueName(L"usage3").starts_with(L"S-1-") &&
+              UserValueName(L"usage3").ends_with(L"_usage3"),
+          "per-user values carry the user's SID");
     g_values[L"learnedWeights"] = NumbersText({{L"discord", 4}});
+    CHECK(LoadSettings()->weights[L"discord"] == 2.5,
+          "another account's (unprefixed) accepted weight doesn't count");
+    g_values[UserValueName(L"learnedWeights")] = NumbersText({{L"discord", 4}});
     CHECK(LoadSettings()->weights[L"discord"] == 4,
           "an accepted weight wins over the list");
     g_testSettings[L"learnWeights"] = L"0";
     CHECK(LoadSettings()->weights[L"discord"] == 2.5,
           "Learn weights off: only the list counts");
-    g_testSettings[L"learnWeights"] = L"1";
+
+    // Expired day slots are deleted when read, recent ones kept.
+    int today = Today();
+    Usage one;
+    one.time[L"code"] = 60;
+    std::wstring old = UsageValueName(today - kUsageDays);
+    g_values[UsageValueName(today - 1)] = UsageText(today - 1, one);
+    g_values[old] = UsageText(today - kUsageDays, one);
+    CHECK(LoadRecentUsage().time[L"code"] == 60 &&
+              g_values.contains(UsageValueName(today - 1)) &&
+              (old == UsageValueName(today) || !g_values.contains(old)),
+          "usage older than 14 days is deleted, recent days kept");
+    g_usageToday.time[L"code"] = 2;
+    g_usageDirty = true;
+    ForgetUsage();
+    bool none = !g_usageDirty && g_usageToday.time.empty();
+    for (int i = 0; i < kUsageDays; i++) {
+        none = none && !g_values.contains(UsageValueName(i));
+    }
+    CHECK(none, "turning Learn weights off deletes the usage record");
+    g_testSettings[L"learnWeights"] = L"0";
     g_values.clear();
 }
 
@@ -340,9 +371,15 @@ static void TestPairs() {
               !s->partners.contains(L"discord") &&
               !s->partners.contains(L"lonely"),
           "pairs: first pair wins, one app alone is skipped");
-    g_values[L"learnedPairs"] = L"chrome\tslack\n";
+    g_testSettings[L"learnWeights"] = L"1";
+    g_values[UserValueName(L"learnedPairs")] = L"chrome\tslack\n";
     CHECK(LoadSettings()->partners[L"slack"] == L"chrome",
-          "accepted pair suggestions count");
+          "accepted pair suggestions count (also stored by 2.0 with \\n)");
+    g_values[UserValueName(L"learnedPairs")] =
+        std::wstring(L"chrome\tslack") + kRecordEnd + L"steam\tdiscord";
+    CHECK(LoadSettings()->partners[L"discord"] == L"steam",
+          "records split at the record separator");
+    g_testSettings[L"learnWeights"] = L"0";
     g_values.clear();
     g_testSettings.erase(L"pairs[0]");
     g_testSettings.erase(L"pairs[1]");
@@ -484,7 +521,8 @@ static void TestDock() {
           "monitor set key: sorted bounds, any order");
     CHECK(LayoutValueName(key) == LayoutValueName(MonitorSetKey({b, a})) &&
               LayoutValueName(key) != LayoutValueName(MonitorSetKey({a})) &&
-              LayoutValueName(key).size() == 14,
+              LayoutValueName(key) == UserValueName(LayoutValueName(key).substr(
+                                           LayoutValueName(key).size() - 14)),
           "one stored value per monitor set");
 
     std::vector<SavedWindow> saved = {{L"code", {-2554, -194, -6, 1234}, false},
@@ -534,6 +572,11 @@ static void TestShareGuard() {
               !CaptureInUse(134377003994927053, 134377004321140178) &&
               !CaptureInUse(0, 0),
           "capturing = started and not stopped since");
+    CHECK(!HeldByGuard(*s, L"whatsapp"), "not sharing: nothing held");
+    g_sharingApp = L"discord";
+    CHECK(HeldByGuard(*s, L"whatsapp") && !HeldByGuard(*s, L"code"),
+          "while sharing, private apps are left out of tiling and undo");
+    g_sharingApp.clear();
     // Reads this user's real records (read only): must not crash.
     HarnessLog(L"sharing now: \"%ls\"", GetSharingApp(*s).c_str());
 }

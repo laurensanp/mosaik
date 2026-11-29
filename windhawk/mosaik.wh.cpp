@@ -2,7 +2,7 @@
 // @id              mosaik
 // @name            Mosaik
 // @description     Arrange all open windows across all monitors with one hotkey, sized by how much you use each app
-// @version         2.0.2
+// @version         2.1.0
 // @author          laurensanp
 // @github          https://github.com/laurensanp
 // @homepage        https://github.com/laurensanp/mosaik
@@ -101,11 +101,12 @@ you press the hotkey, so windows stay free to move in between.
   is never touched.
 * **Hotkeys:** Ctrl, Alt, Shift and Win with a letter, a digit or F1-F24. A
   letter or digit needs at least one of Ctrl, Alt, Shift or Win.
-* **Learn weights** (on by default): the mod notes how long you actively use
+* **Learn weights** (off by default): the mod notes how long you actively use
   each app: only while you type or move the mouse (input in the last minute),
   not while the screen is locked, not in fullscreen games or videos, not for
-  weight-0 apps. The data stays in the mod's own storage for 14 days and is
-  never sent anywhere. After about 5 active hours, a press of the tile hotkey
+  weight-0 apps. The data stays in the mod's own storage for 14 days, kept
+  apart per Windows account, is never sent anywhere and is deleted when you
+  turn the setting off. After about 5 active hours, a press of the tile hotkey
   asks whether to use weights that match (e.g. `discord: 2.5 -> 4`). Nothing
   changes unless you click **Yes**; **No** asks again in a few days. Accepted
   weights win over the App weights list; turn the setting off to use only the
@@ -123,8 +124,6 @@ them. Windows of apps that don't respond are left out too.
 Also available as a standalone PowerShell version:
 [laurensanp/mosaik](https://github.com/laurensanp/mosaik).
 
-This mod used to be called Tile Windows (id `tile-windows`). Mosaik is a new
-mod id: install it, then remove the old mod (its settings don't move over).
 */
 // ==/WindhawkModReadme==
 
@@ -204,12 +203,13 @@ mod id: install it, then remove the old mod (its settings don't move over).
   $description: >-
     Anything started from a path containing one of these counts as a game and
     is never touched.
-- learnWeights: true
+- learnWeights: false
   $name: Learn weights
   $description: >-
-    Notes how long you actively use each app (only while you type or move the
-    mouse, not while the screen is locked, not in fullscreen games or videos,
-    not for weight-0 apps; kept by the mod for 14 days, never sent anywhere).
+    Off by default. Notes how long you actively use each app (only while you
+    type or move the mouse, not while the screen is locked, not in fullscreen
+    games or videos, not for weight-0 apps; kept by the mod for 14 days, per
+    Windows account, never sent anywhere; deleted when you turn this off).
     After about 5 active hours a tile hotkey press asks whether to use weights
     that match; nothing changes unless you click Yes. Weights you accepted win
     over the App weights list; turn this off to use only the list.
@@ -244,6 +244,7 @@ mod id: install it, then remove the old mod (its settings don't move over).
 #include <windows.h>
 
 #include <dwmapi.h>
+#include <sddl.h>
 #include <shellapi.h>
 #include <tlhelp32.h>
 #include <windhawk_utils.h>
@@ -279,7 +280,7 @@ struct Settings {
     std::vector<std::wstring> wideApps;
     std::vector<std::wstring> mainScreenApps;
     std::vector<std::wstring> gameFolders;
-    bool learnWeights = true;
+    bool learnWeights = false;
     bool followMonitors = true;
     std::vector<std::wstring> streamApps;
     std::vector<std::wstring> privateApps;
@@ -313,13 +314,17 @@ std::wstring Trim(const std::wstring& s) {
     return s.substr(start, end - start + 1);
 }
 
-// Data the mod keeps (Wh_SetStringValue) is stored as lines of tab-separated
-// fields.
+// Data the mod keeps (Wh_SetStringValue) is stored as records of
+// tab-separated fields. Between records kRecordEnd instead of '\n': portable
+// Windhawk stores values in an INI file, which can't hold line breaks. '\n'
+// is still read (values stored by 2.0).
+constexpr wchar_t kRecordEnd = L'\x1E';
+
 std::vector<std::vector<std::wstring>> ParseLines(const std::wstring& text) {
     std::vector<std::vector<std::wstring>> lines;
     size_t start = 0;
     while (start < text.size()) {
-        size_t end = text.find(L'\n', start);
+        size_t end = text.find_first_of(L"\x1E\n", start);
         if (end == std::wstring::npos) {
             end = text.size();
         }
@@ -340,10 +345,33 @@ std::vector<std::vector<std::wstring>> ParseLines(const std::wstring& text) {
     return lines;
 }
 
-std::wstring ReadValue(PCWSTR name) {
+std::wstring ReadValue(const std::wstring& name) {
     std::vector<WCHAR> buffer(1 << 18);
-    size_t n = Wh_GetStringValue(name, buffer.data(), buffer.size());
+    size_t n = Wh_GetStringValue(name.c_str(), buffer.data(), buffer.size());
     return std::wstring(buffer.data(), std::min(n, buffer.size() - 1));
+}
+
+// Mod storage is machine-wide in a regular install, but each signed-in account
+// runs its own tool process: per-user values get the user's SID in their name.
+// learnedMinSizes describes apps, not people, and stays shared.
+std::wstring UserValueName(const std::wstring& name) {
+    static const std::wstring prefix = [] {
+        std::wstring result;
+        HANDLE token;
+        if (OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &token)) {
+            BYTE buf[sizeof(TOKEN_USER) + SECURITY_MAX_SID_SIZE];
+            DWORD len;
+            LPWSTR sid;
+            if (GetTokenInformation(token, TokenUser, buf, sizeof(buf), &len) &&
+                ConvertSidToStringSid(((TOKEN_USER*)buf)->User.Sid, &sid)) {
+                result = std::wstring(sid) + L"_";
+                LocalFree(sid);
+            }
+            CloseHandle(token);
+        }
+        return result;
+    }();
+    return prefix + name;
 }
 
 std::wstring NumberText(double value) {
@@ -366,7 +394,7 @@ std::map<std::wstring, double> ParseNumbers(const std::wstring& text) {
 std::wstring NumbersText(const std::map<std::wstring, double>& map) {
     std::wstring text;
     for (const auto& [name, value] : map) {
-        text += name + L"\t" + NumberText(value) + L"\n";
+        text += name + L"\t" + NumberText(value) + kRecordEnd;
     }
     return text;
 }
@@ -390,7 +418,7 @@ std::wstring MinSizesText(const MinSizes& map) {
     std::wstring text;
     for (const auto& [name, v] : map) {
         text += name + L"\t" + NumberText(v[0]) + L"\t" + NumberText(v[1]) +
-                L"\n";
+                kRecordEnd;
     }
     return text;
 }
@@ -476,7 +504,7 @@ std::shared_ptr<Settings> LoadSettings() {
     if (s->learnWeights) {
         // Suggestions the user accepted.
         for (const auto& [app, weight] :
-             ParseNumbers(ReadValue(L"learnedWeights"))) {
+             ParseNumbers(ReadValue(UserValueName(L"learnedWeights")))) {
             s->weights[app] = weight;
         }
     }
@@ -491,7 +519,8 @@ std::shared_ptr<Settings> LoadSettings() {
                 Trim(entry.substr(cut + 1)));
     }
     if (s->learnWeights) {
-        for (const auto& line : ParseLines(ReadValue(L"learnedPairs"))) {
+        auto pairs = ParseLines(ReadValue(UserValueName(L"learnedPairs")));
+        for (const auto& line : pairs) {
             if (line.size() == 2) {
                 AddPair(s.get(), line[0], line[1]);
             }
@@ -503,6 +532,15 @@ std::shared_ptr<Settings> LoadSettings() {
 bool Contains(const std::vector<std::wstring>& list,
               const std::wstring& value) {
     return std::find(list.begin(), list.end(), value) != list.end();
+}
+
+// The stream app sharing the screen now, "" = none (screen-share guard).
+std::wstring g_sharingApp;
+
+// While sharing, private apps stay where the guard put them: tiling, dock
+// memory and undo leave them out (all on the hotkey thread, no lock needed).
+bool HeldByGuard(const Settings& settings, const std::wstring& name) {
+    return !g_sharingApp.empty() && Contains(settings.privateApps, name);
 }
 
 // "Ctrl+Alt+W" -> modifiers and virtual key. Supports Ctrl, Alt, Shift, Win
@@ -1000,12 +1038,12 @@ struct Usage {
 // One day as stored: "day<TAB>n", then "time<TAB>app<TAB>seconds" and
 // "switch<TAB>a|b<TAB>count" lines.
 std::wstring UsageText(int day, const Usage& usage) {
-    std::wstring text = L"day\t" + std::to_wstring(day) + L"\n";
+    std::wstring text = L"day\t" + std::to_wstring(day) + kRecordEnd;
     for (const auto& [app, sec] : usage.time) {
-        text += L"time\t" + app + L"\t" + NumberText(sec) + L"\n";
+        text += L"time\t" + app + L"\t" + NumberText(sec) + kRecordEnd;
     }
     for (const auto& [pair, count] : usage.switches) {
-        text += L"switch\t" + pair + L"\t" + NumberText(count) + L"\n";
+        text += L"switch\t" + pair + L"\t" + NumberText(count) + kRecordEnd;
     }
     return text;
 }
@@ -1164,7 +1202,7 @@ std::wstring LayoutValueName(const std::wstring& key) {
     }
     WCHAR name[32];
     swprintf_s(name, L"layout%08x", hash);
-    return name;
+    return UserValueName(name);
 }
 
 struct SavedWindow {
@@ -1177,13 +1215,13 @@ struct SavedWindow {
 
 std::wstring SavedLayoutText(const std::wstring& key,
                              const std::vector<SavedWindow>& windows) {
-    std::wstring text = L"set\t" + key + L"\n";
+    std::wstring text = L"set\t" + key + kRecordEnd;
     for (const auto& w : windows) {
         text += L"win\t" + w.name + L"\t" + std::to_wstring(w.rect.left) +
                 L"\t" + std::to_wstring(w.rect.top) + L"\t" +
                 std::to_wstring(w.rect.right) + L"\t" +
                 std::to_wstring(w.rect.bottom) + L"\t" +
-                (w.minimized ? L"1" : L"0") + L"\n";
+                (w.minimized ? L"1" : L"0") + kRecordEnd;
     }
     return text;
 }
@@ -1558,7 +1596,7 @@ TilePlan PlanTiling(const Settings& settings) {
     std::vector<Item> items;
     for (HWND hwnd : GetAppWindows()) {
         AppInfo app = GetAppInfo(hwnd, settings);
-        if (app.w <= 0 || !CanMove(hwnd)) {
+        if (app.w <= 0 || !CanMove(hwnd) || HeldByGuard(settings, app.name)) {
             continue;
         }
         Item item;
@@ -1722,7 +1760,7 @@ void RestoreSavedLayout(const std::vector<SavedWindow>& saved,
     std::vector<std::wstring> names;
     for (HWND hwnd : GetAppWindows()) {
         AppInfo app = GetAppInfo(hwnd, settings);
-        if (app.w > 0) {
+        if (app.w > 0 && !HeldByGuard(settings, app.name)) {
             items.push_back({.hwnd = hwnd});
             names.push_back(app.name);
         }
@@ -1807,12 +1845,18 @@ void RestorePlacement(HWND hwnd, WINDOWPLACEMENT wp) {
     }
 }
 
-void RestoreWindows() {
+void RestoreWindows(const Settings& settings) {
     HWND focus = GetForegroundWindow();
-    for (const auto& [hwnd, wp] : g_undo) {
-        RestorePlacement(hwnd, wp);
+    for (auto it = g_undo.begin(); it != g_undo.end();) {
+        // Held by the screen-share guard: stays saved for a later undo.
+        if (IsWindow(it->first) &&
+            HeldByGuard(settings, GetAppInfo(it->first, settings).name)) {
+            ++it;
+            continue;
+        }
+        RestorePlacement(it->first, it->second);
+        it = g_undo.erase(it);
     }
-    g_undo.clear();
     Refocus(focus);
 }
 
@@ -1903,7 +1947,6 @@ std::wstring GetSharingApp(const Settings& settings) {
 
 // Private app windows moved away while sharing, and how they were before.
 std::map<HWND, WINDOWPLACEMENT> g_guarded;
-std::wstring g_sharingApp;
 
 void EndShareGuard() {
     for (const auto& [hwnd, wp] : g_guarded) {
@@ -2120,7 +2163,7 @@ int Today() {
 
 // One stored value per day, overwritten two weeks later.
 std::wstring UsageValueName(int day) {
-    return L"usage" + std::to_wstring(day % kUsageDays);
+    return UserValueName(L"usage" + std::to_wstring(day % kUsageDays));
 }
 
 // Covers its whole monitor: a game, a video, the desktop.
@@ -2158,7 +2201,10 @@ Usage LoadRecentUsage() {
     for (int i = 0; i < kUsageDays; i++) {
         Usage day;
         int d = AddUsage(ReadValue(UsageValueName(i).c_str()), &day);
-        if (d > today - kUsageDays && d <= today) {
+        if (d >= 0 && d <= today - kUsageDays) {
+            // Older than 14 days: not kept until the slot comes round again.
+            Wh_DeleteValue(UsageValueName(i).c_str());
+        } else if (d > today - kUsageDays && d <= today) {
             for (const auto& [app, sec] : day.time) {
                 usage.time[app] += sec;
             }
@@ -2168,6 +2214,16 @@ Usage LoadRecentUsage() {
         }
     }
     return usage;
+}
+
+// Learn weights off: the usage record is deleted, not just no longer added to.
+void ForgetUsage() {
+    for (int i = 0; i < kUsageDays; i++) {
+        Wh_DeleteValue(UsageValueName(i).c_str());
+    }
+    g_usageToday = {};
+    g_usageDirty = false;
+    g_lastApp.clear();
 }
 
 // Counts the foreground app, but only while you are really using it: input in
@@ -2305,16 +2361,17 @@ DWORD WINAPI AskSuggestions(void* param) {
                        MB_SETFOREGROUND) != IDYES) {
         return 0;
     }
-    auto learned = ParseNumbers(ReadValue(L"learnedWeights"));
+    auto learned = ParseNumbers(ReadValue(UserValueName(L"learnedWeights")));
     for (const auto& s : list->weights) {
         learned[s.app] = s.suggested;
     }
-    Wh_SetStringValue(L"learnedWeights", NumbersText(learned).c_str());
-    std::wstring pairs = ReadValue(L"learnedPairs");
+    Wh_SetStringValue(UserValueName(L"learnedWeights").c_str(),
+                      NumbersText(learned).c_str());
+    std::wstring pairs = ReadValue(UserValueName(L"learnedPairs"));
     for (const auto& [a, b] : list->pairs) {
-        pairs += a + L"\t" + b + L"\n";
+        pairs += a + L"\t" + b + kRecordEnd;
     }
-    Wh_SetStringValue(L"learnedPairs", pairs.c_str());
+    Wh_SetStringValue(UserValueName(L"learnedPairs").c_str(), pairs.c_str());
     Wh_Log(L"Learned weights:\n%s\nLearned pairs:\n%s",
            NumbersText(learned).c_str(), pairs.c_str());
     ReloadSettings();
@@ -2326,7 +2383,7 @@ DWORD WINAPI AskSuggestions(void* param) {
 void MaybeAskSuggestions(const Settings& settings) {
     int today = Today();
     if (!settings.learnWeights || StillOpen(&g_askThread) ||
-        today - Wh_GetIntValue(L"askedDay", 0) < 3 ||
+        today - Wh_GetIntValue(UserValueName(L"askedDay").c_str(), 0) < 3 ||
         IsFullscreen(GetForegroundWindow())) {
         return;
     }
@@ -2337,7 +2394,7 @@ void MaybeAskSuggestions(const Settings& settings) {
         delete param;
         return;
     }
-    Wh_SetIntValue(L"askedDay", today);
+    Wh_SetIntValue(UserValueName(L"askedDay").c_str(), today);
     g_askThread = CreateThread(nullptr, 0, AskSuggestions, param, 0, nullptr);
     if (!g_askThread) {
         delete param;
@@ -2504,6 +2561,9 @@ DWORD WINAPI HotkeyThread(void* readyEvent) {
     PeekMessage(&msg, nullptr, WM_USER, WM_USER, PM_NOREMOVE);
     // Ready once the hotkeys work.
     RegisterHotkeys(*GetSettings());
+    if (!GetSettings()->learnWeights) {
+        ForgetUsage();
+    }
     SetEvent((HANDLE)readyEvent);
     UINT_PTR tick = SetTimer(nullptr, 0, kTickMs, nullptr);
 
@@ -2532,9 +2592,12 @@ DWORD WINAPI HotkeyThread(void* readyEvent) {
             if (g_hold.timer) {
                 EndHold(false);
             }
-            RestoreWindows();
+            RestoreWindows(*GetSettings());
         } else if (msg.message == kMsgReloadSettings) {
             RegisterHotkeys(*GetSettings());
+            if (!GetSettings()->learnWeights) {
+                ForgetUsage();
+            }
         }
     }
     if (g_hold.timer) {

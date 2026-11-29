@@ -4,6 +4,10 @@ $Host.UI.RawUI.WindowTitle = 'Mosaik suggestions'   # the hotkey helper doesn't 
 . "$PSScriptRoot\Layout.ps1"
 $file = Get-SettingsFile $PSScriptRoot
 $cfg = Read-TileSettings $file
+if (-not $cfg.LearnWeights) {
+    Write-Host 'Learning is off, so nothing was recorded. To turn it on, set "LearnWeights": true in settings.json.'
+    Read-Host 'Press Enter to close' | Out-Null; return
+}
 $use = Get-Usage $PSScriptRoot
 $hours = 0.0; foreach ($v in $use.Time.Values) { $hours += $v / 3600 }
 Write-Host ('Active time recorded in the last 14 days: {0:0.0} h' -f $hours)

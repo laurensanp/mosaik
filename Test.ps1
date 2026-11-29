@@ -139,6 +139,17 @@ foreach ($t in @(@('Discord', $false, 200, 100, $true), @('discord', $false, 200
 foreach ($t in @(@([uint32]$PID, 'anything', $true), @([uint32]0, 'Mosaik preview', $true), @([uint32]0, 'Mosaik suggestions', $true), @([uint32]0, 'Code', $false), @([uint32]0, 'Mosaik - Google Chrome', $false))) {
     $got = Invoke-Helper 'IsMosaik' @($t[0], $t[1]); if ($got -ne $t[2]) { throw "IsMosaik $($t[0]) '$($t[1])' gave $got" } }
 $null = Invoke-Helper 'SharingApp' @(, [string[]]@('Discord', 'MSTeams', 'chrome'))   # real registry, read only: must not throw
+# Learning is opt-in: off by default, the helper reads the flag from settings.json before settings.default.json.
+if ($cfg.LearnWeights -ne $false -or $c.LearnWeights -ne $false) { throw "LearnWeights should default to false" }
+$f = [Reflection.BindingFlags]'NonPublic,Static'
+foreach ($t in @(@('', '{"LearnWeights": false}', $false), @('{"LearnWeights": true}', '{"LearnWeights": false}', $true), @('{"_help": {"LearnWeights": "true: ..."}, "LearnWeights": false}', '', $false), @('', '', $false))) {
+    $hk.GetField('settings', $f).SetValue($null, $t[0]); $hk.GetField('defaults', $f).SetValue($null, $t[1])
+    $got = Invoke-Helper 'Flag' @(, 'LearnWeights'); if ($got -ne $t[2]) { throw "Flag LearnWeights '$($t[0])' / '$($t[1])' gave $got" } }
+# Screen-share guard: while its MosaikSharing event exists, private apps are held (left out of tiling, dock restore, undo).
+if (Test-Sharing) { throw "a guard is running: close the share before testing" }
+if (Test-HeldByGuard 'WhatsApp' $cfg (Test-Sharing)) { throw "not sharing: nothing held" }
+$ev = New-Object Threading.EventWaitHandle($false, 'ManualReset', 'MosaikSharing')
+try { if (-not (Test-Sharing) -or -not (Test-HeldByGuard 'WhatsApp' $cfg $true) -or (Test-HeldByGuard 'Code' $cfg $true)) { throw "sharing: private apps should be held, others not" } } finally { $ev.Dispose() }
 # Rename: an old Tile Windows folder moves over (settings, usage, docks, minsizes; nothing already there is overwritten), its shortcuts go.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); $o = "$tmp\TileWindows"; $n = "$tmp\Mosaik"
 New-Item -ItemType Directory "$o\usage", $n, "$tmp\menu", "$tmp\startup" | Out-Null
