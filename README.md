@@ -86,6 +86,7 @@ Any number works as a group, e.g. `"4.5": ["Obsidian"]`. Higher weight = more sp
 | `Suggest-Weights.ps1` | Start menu → Mosaik suggestions: weights from your usage (`usage\` folder), applied after you confirm |
 | `Layout.ps1` | Settings loading and layout math |
 | `docks.json` | Created on your PC: the last layout per monitor set (for docking) |
+| `minsizes.json` | Created on your PC: the smallest size each app accepted, so the preview matches the result |
 | `Native.cs` | Windows calls: find, move, minimize windows |
 | `settings.default.json` | Default settings, copied to `settings.json` on first run |
 | `Test.ps1` | Checks the settings and the layout math without moving windows |

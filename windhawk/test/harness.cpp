@@ -446,6 +446,27 @@ static void TestPreview() {
           "preview lists the apps that will be minimized");
 }
 
+// Learned minimum sizes: stored at 100%, only grow, survive storing, scale up
+// again on a scaled monitor, don't creep when reloaded.
+static void TestMinSizes() {
+    MinSizes m;
+    CHECK(GrowMinSize(m, L"discord", 900, 500, 1.5) && m[L"discord"][0] == 600,
+          "min size stored at 100%");
+    CHECK(!GrowMinSize(m, L"discord", 800, 400, 1.5),
+          "a smaller minimum changes nothing");
+    CHECK(GrowMinSize(m, L"discord", 1000, 100, 1.0) &&
+              m[L"discord"][0] == 1000 && m[L"discord"][1] == 500 / 1.5,
+          "min size only grows");
+    MinSizes back = ParseMinSizes(MinSizesText(m));
+    int w = (int)std::ceil(back[L"discord"][0] * 1.5);
+    int h = (int)std::ceil(back[L"discord"][1] * 1.5);
+    CHECK(back.size() == 1 && w == 1500 && h == 500,
+          "min size survives storing and scales to the monitor");
+    CHECK(!GrowMinSize(back, L"discord", w, h, 1.5),
+          "reloaded min size does not creep");
+    CHECK(ParseMinSizes(L"").empty(), "no stored min sizes");
+}
+
 // Dock memory: monitor set keys, stored layouts, matching windows to them.
 static void TestDock() {
     RECT a = {0, 0, 1920, 1080};
@@ -708,6 +729,7 @@ int wmain(int argc, wchar_t** argv) {
         TestUsage();
         TestPairs();
         TestPreview();
+        TestMinSizes();
         TestDock();
         TestShareGuard();
     } else {

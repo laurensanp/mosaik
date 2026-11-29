@@ -3,7 +3,7 @@
 # Hotkey still held when the layout is worked out: it is shown first (boxes with app names on every monitor) and applied
 # when you let go; Esc while holding cancels. A short tap applies it right away.
 # -Dock (run by the hotkey helper after the monitors changed): the layout last used with these monitors comes back if every
-# open window has a place in it, else everything is arranged anew. Each arrangement is remembered per monitor set (docks.json).
+# open window has a place in it, else everything is arranged anew. Each arrangement is remembered per monitor set (docks.json); minimum sizes apps refused to shrink below are kept in minsizes.json.
 param([switch]$Dock)
 . "$PSScriptRoot\Layout.ps1"
 $settingsFile = Get-SettingsFile $PSScriptRoot
@@ -65,6 +65,11 @@ $mons = @(for ($m = 0; $m -lt $screens.Count; $m++) { $a = $screens[$m].WorkingA
     # Sizes in settings are at 100% scaling; this monitor may be scaled (e.g. 150% on a 4K laptop).
     $sc = [Tiler]::ScaleAt($a.X + $a.Width / 2, $a.Y + $a.Height / 2); $h = [int]([int]($cfg.Gap * $sc) / 2)
     [pscustomobject]@{ A = $a; Sc = $sc; H = $h; Gap = 2 * $h; Seed = (Get-Random -Minimum 1 -Maximum ([int]::MaxValue)); Avoid = $(if ($m -lt $last.Count) { $last[$m] } else { '' }) } })
+# Minimum sizes learned from earlier presses (minsizes.json): the first press with an app not seen before may still differ
+# from the preview once; from then on the preview already knows what the app needs.
+$minFile = Join-Path $PSScriptRoot 'minsizes.json'; $minSizes = Read-MinSizes $minFile
+for ($m = 0; $m -lt $screens.Count; $m++) { foreach ($it in $groups[$m]) { $k = $minSizes[$it.Name]
+    if ($k) { $it.MinW = [int][Math]::Ceiling($k[0] * $mons[$m].Sc); $it.MinH = [int][Math]::Ceiling($k[1] * $mons[$m].Sc) } } }
 # Pick the best mix of columns and stacked rows; apps that don't fit readably are minimized (least important first).
 function Get-Plan($p, $g) {
     $a = $p.A; $sc = $p.Sc; $h = $p.H; $gap = $p.Gap
@@ -133,6 +138,9 @@ for ($m = 0; $m -lt $screens.Count; $m++) { $g = $groups[$m]; $h = $mons[$m].H; 
 }
 
 Set-Content $lastFile $sigs
+$grown = $false
+for ($m = 0; $m -lt $screens.Count; $m++) { foreach ($it in $groups[$m]) { if ($it.MinW -or $it.MinH) { if (Update-MinSizes $minSizes $it.Name $it.MinW $it.MinH $mons[$m].Sc) { $grown = $true } } } }
+if ($grown) { try { [IO.File]::WriteAllText($minFile, ($minSizes | ConvertTo-Json -Depth 3)) } catch { } }
 $docks[$monKey] = @($items | ForEach-Object { $v = [Tiler]::Visible($_.H)
     @{ H = [long]$_.H; Name = $_.Name; R = $(if ([Tiler]::IsIconic($_.H)) { $null } else { @($v.L, $v.T, ($v.R - $v.L), ($v.B - $v.T)) }) } })
 try { [IO.File]::WriteAllText($dockFile, ($docks | ConvertTo-Json -Depth 5)) } catch { }
