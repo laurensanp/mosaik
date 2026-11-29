@@ -68,7 +68,8 @@ static class Hotkeys {
             if (args[i] == "SHARE") { guard = args[i + 1]; continue; }
             if (!Parse(args[i], out mods, out vk)) problems += "Can't use the hotkey \"" + args[i] + "\" (use e.g. CTRL+ALT+W: a letter or digit needs CTRL, ALT, SHIFT or WIN).\n";
             else if (used.Contains(((ulong)mods << 32) | vk)) problems += args[i] + " is set for both hotkeys.\n";
-            else if (!RegisterHotKey(IntPtr.Zero, i / 2 + 1, mods, vk)) problems += args[i] + " is already used by another program.\n";
+            // The tile hotkey repeats while held: how a hold is seen when an app run as administrator is in front.
+            else if (!RegisterHotKey(IntPtr.Zero, i / 2 + 1, IsTile(args[i + 1]) ? mods & ~0x4000u : mods, vk)) problems += args[i] + " is already used by another program.\n";
             else used.Add(((ulong)mods << 32) | vk);
         }
         if (problems != "") { // shown on its own thread so the hotkeys that did work keep working meanwhile
@@ -76,14 +77,35 @@ static class Hotkeys {
             new Thread(() => MessageBox(IntPtr.Zero, text, "Mosaik", 0x30)).Start();
         }
         var watch = new Thread(() => Watch(AppDomain.CurrentDomain.BaseDirectory, ps, dock, guard)); watch.IsBackground = true; watch.Start();
+        // Set while the tile hotkey is held, seen by its auto-repeat. Tile-Windows.ps1 reads it when an app run as
+        // administrator is in front: Windows then hides the key state from it.
+        var held = new EventWaitHandle(false, EventResetMode.ManualReset, "MosaikHeld");
+        int last = 0; bool down = false, repeated = false;
+        var release = new Thread(() => { for (;;) { Thread.Sleep(30); lock (held) if (down && Environment.TickCount - last > RepeatGap(!repeated)) { down = false; held.Reset(); } } });
+        release.IsBackground = true; release.Start();
         MSG msg;
         while (GetMessage(out msg, IntPtr.Zero, 0, 0) > 0) {
             if (msg.message != 0x0312) continue; // WM_HOTKEY
             int idx = (msg.wParam.ToInt32() - 1) * 2 + 1;
             if (idx < 1 || idx >= args.Length) continue;
+            if (IsTile(args[idx])) lock (held) {
+                bool again = down; last = Environment.TickCount; repeated = again; down = true; held.Set();
+                if (again) continue; // an auto-repeat, not a new press
+            }
             Run(ps, args[idx], "");
         }
         GC.KeepAlive(single);
+    }
+
+    static bool IsTile(string script) { return string.Equals(Path.GetFileName(script), "Tile-Windows.ps1", StringComparison.OrdinalIgnoreCase); }
+
+    [DllImport("user32.dll")] static extern bool SystemParametersInfo(uint action, uint param, out uint value, uint winIni);
+    // Longest gap between two auto-repeats of a held key (keyboard settings) plus slack; first: before the first repeat.
+    static int RepeatGap(bool first) {
+        uint delay = 1, speed = 31;
+        SystemParametersInfo(0x16, 0, out delay, 0); // SPI_GETKEYBOARDDELAY: 0..3 = 250..1000 ms
+        SystemParametersInfo(0x0A, 0, out speed, 0); // SPI_GETKEYBOARDSPEED: 0..31 = about 2.5..30 repeats per second
+        return first ? 250 * ((int)delay + 1) + 150 : (int)(1000 / (2.5 + speed * 27.5 / 31)) + 100;
     }
 
     static void Run(string ps, string script, string extra) {

@@ -104,7 +104,10 @@ function Write-Preview($gr, $t) {
 }
 
 $keys = Get-HotkeyKeys $cfg.Hotkey
-function Test-Held { foreach ($k in $keys) { if ([Tiler]::KeyDown($k)) { return $true } }; $false }
+# An app run as administrator in front hides the key state from us: then the hotkey helper's MosaikHeld event says it is held.
+$fpid = 0; [void][Tiler]::GetWindowThreadProcessId($focus, [ref]$fpid)
+$held = $null; if (-not [Tiler]::CanMove($fpid)) { try { $held = [Threading.EventWaitHandle]::OpenExisting('MosaikHeld') } catch { } }
+function Test-Held { if ($held) { return $held.WaitOne(0) }; foreach ($k in $keys) { if ([Tiler]::KeyDown($k)) { return $true } }; $false }
 if (Test-Held) {
     $forms = @(Show-Preview); $cancel = $false
     while (Test-Held) { if ([Tiler]::KeyDown(0x1B)) { $cancel = $true; break }; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }   # 0x1B: Esc
