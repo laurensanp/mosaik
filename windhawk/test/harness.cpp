@@ -194,6 +194,9 @@ static void TestSettings() {
     CHECK(ParseHotkey(L"F9", &mods, &vk) && vk == VK_F9,
           "an F-key alone is fine");
     CHECK(ParseHotkey(L"Shift+1", &mods, &vk) && vk == '1', "Shift+1 is fine");
+    CHECK(AppNameFromPath(L"C:\\Apps\\Discord.EXE") == L"discord" &&
+              AppNameFromPath(L"obs64.exe") == L"obs64",
+          "app name from a path");
 }
 
 // The layout cases of Test.ps1.
@@ -549,38 +552,6 @@ static void TestDock() {
           "windows take the saved places of their app in order");
 }
 
-// Screen-share guard: settings and how capture records are read.
-static void TestShareGuard() {
-    auto s = LoadSettings();
-    CHECK(Contains(s->streamApps, L"discord") &&
-              Contains(s->streamApps, L"msteams") &&
-              Contains(s->privateApps, L"whatsapp.root") &&
-              Contains(s->privateApps, L"olk"),
-          "stream and private app defaults");
-    CHECK(AppNameFromPath(L"C:\\Apps\\Discord.EXE") == L"discord" &&
-              AppNameFromPath(L"obs64.exe") == L"obs64",
-          "app name from a path");
-    CHECK(ConsentAppName(
-              L"C:#Users#x#AppData#Local#Discord#app-1.0.9259#Discord.exe",
-              false) == L"discord",
-          "desktop app capture record");
-    CHECK(ConsentAppName(L"MSTeams_8wekyb3d8bbwe", true) == L"msteams" &&
-              ConsentAppName(L"Microsoft.ScreenSketch_8wekyb3d8bbwe", true) ==
-                  L"screensketch",
-          "store app capture record");
-    CHECK(CaptureInUse(134377003994927053, 0) &&
-              !CaptureInUse(134377003994927053, 134377004321140178) &&
-              !CaptureInUse(0, 0),
-          "capturing = started and not stopped since");
-    CHECK(!HeldByGuard(*s, L"whatsapp"), "not sharing: nothing held");
-    g_sharingApp = L"discord";
-    CHECK(HeldByGuard(*s, L"whatsapp") && !HeldByGuard(*s, L"code"),
-          "while sharing, private apps are left out of tiling and undo");
-    g_sharingApp.clear();
-    // Reads this user's real records (read only): must not crash.
-    HarnessLog(L"sharing now: \"%ls\"", GetSharingApp(*s).c_str());
-}
-
 // ---- live test with real windows and hotkeys ----
 static void PressHotkey(WORD key) {
     INPUT in[6] = {};
@@ -781,7 +752,6 @@ int wmain(int argc, wchar_t** argv) {
         TestPreview();
         TestMinSizes();
         TestDock();
-        TestShareGuard();
     } else {
         CreateDirectory(L"screenshots", nullptr);
         TestLive();

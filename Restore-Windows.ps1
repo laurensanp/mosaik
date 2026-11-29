@@ -31,12 +31,10 @@ if ($Startup) {
 $undoFile = Join-Path $env:TEMP 'mosaik-undo.txt'   # written by Tile-Windows.ps1
 if (-not (Test-Path $undoFile)) { return }   # nothing tiled since the last restore
 [Tiler]::MakeDpiAware()   # the same pixels Tile-Windows.ps1 saved them in
-$focus = [Tiler]::GetForegroundWindow(); $sharing = Test-Sharing
-$keep = @(foreach ($line in Get-Content $undoFile) {
+$focus = [Tiler]::GetForegroundWindow()
+foreach ($line in Get-Content $undoFile) {
     $k, $v = $line -split "`t", 2
-    if (-not $v) { continue }
-    if (Test-HeldByGuard (Get-AppInfo ([IntPtr][long]$k) $cfg).Name $cfg $sharing) { $line; continue }   # stays where the share guard put it, undone later
-    [Tiler]::RestorePlacement([IntPtr][long]$k, $v)
-})
-if ($keep.Count) { Set-Content $undoFile $keep } else { Remove-Item $undoFile }
+    if ($v) { [Tiler]::RestorePlacement([IntPtr][long]$k, $v) }
+}
+Remove-Item $undoFile
 [Tiler]::Refocus($focus)   # in case Windows moved focus anyway
