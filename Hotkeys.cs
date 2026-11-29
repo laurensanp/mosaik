@@ -5,8 +5,9 @@
 // Pairs "DOCK" "C:\...\Tile-Windows.ps1": when the monitors change and stay the same for ~6 s, runs it with -Dock.
 // Pairs "SHARE" "C:\...\Share-Guard.ps1": when a screen share shows up (see FindIndicator), runs it with -Indicator <window>;
 // if no window shows it but Windows' capture record does (see SharingApp), with -App <name> until the record ends.
-// In the background, every 2 s, it notes which app you are in (only while you use keyboard or mouse; stored in
-// usage\<day>.json next to it, 14 days, never sent anywhere; Suggest-Weights.ps1 reads it).
+// In the background, every 2 s, it notes which app you are in, only with "LearnWeights": true in settings.json (off by
+// default; only while you use keyboard or mouse; stored in usage\<day>.json next to it, 14 days, never sent anywhere;
+// Suggest-Weights.ps1 reads it). Turned off, the usage folder is deleted.
 // (Shortcut-file hotkeys are not used: Explorer often stops reacting to them after the shortcut changes.)
 using System; using System.Collections.Generic; using System.Diagnostics; using System.IO; using System.Runtime.InteropServices;
 using System.Text; using System.Text.RegularExpressions; using System.Threading;
@@ -126,6 +127,14 @@ static class Hotkeys {
         }
         return new string[0];
     }
+    // A true/false setting from settings.json (falls back to settings.default.json); missing = false.
+    static bool Flag(string key) {
+        foreach (string text in new[] { settings, defaults }) {
+            var m = Regex.Match(text, "\"" + Regex.Escape(key) + "\"\\s*:\\s*(true|false)");
+            if (m.Success) return m.Groups[1].Value == "true";
+        }
+        return false;
+    }
     static bool Has(string[] list, string name) { foreach (string s in list) if (string.Equals(s, name, StringComparison.OrdinalIgnoreCase)) return true; return false; }
 
     static string PathOf(IntPtr h) {
@@ -148,12 +157,19 @@ static class Hotkeys {
         if (!GetLastInputInfo(ref li) || unchecked((uint)Environment.TickCount - li.dwTime) > 60000) return null;
         IntPtr d = OpenInputDesktop(0, false, 1); if (d == IntPtr.Zero) return null; CloseDesktop(d); // locked: the input desktop is the secure one
         IntPtr h = GetForegroundWindow(); if (h == IntPtr.Zero) return null;
+        uint pid; GetWindowThreadProcessId(h, out pid); var title = new StringBuilder(256); GetWindowText(h, title, 256);
+        if (IsMosaik(pid, title.ToString())) return null;
         RECT r; GetWindowRect(h, out r);
         foreach (RECT m in monitors) if (r.L <= m.L && r.T <= m.T && r.R >= m.R && r.B >= m.B) return null;
         string path = PathOf(h); if (path == null) return null;
         foreach (string f in List("GameFolders")) if (path.IndexOf(f, StringComparison.OrdinalIgnoreCase) >= 0) return null;
         string name = Path.GetFileNameWithoutExtension(path);
         return name == "LockApp" || Has(List("0"), name) ? null : name; // "0": the weight-0 group
+    }
+
+    // Mosaik itself: this helper (its message boxes) and the windows of Mosaik's scripts (preview, suggestions).
+    static bool IsMosaik(uint pid, string title) {
+        return pid == (uint)Process.GetCurrentProcess().Id || title == "Mosaik preview" || title == "Mosaik suggestions";
     }
 
     // usage\<day>.json: {"Time":{"Code":1234,...},"Switches":{"Code|chrome":12,...}} (seconds; switches between two apps).
@@ -243,7 +259,11 @@ static class Hotkeys {
                     settings = File.Exists(s) ? File.ReadAllText(s) : ""; defaults = File.Exists(def) ? File.ReadAllText(def) : "";
                 }
                 string today = DateTime.Now.ToString("yyyy-MM-dd");
-                if (today != day) {
+                bool learn = Flag("LearnWeights");
+                if (!learn) { // off: nothing is recorded and what was recorded goes
+                    if (Directory.Exists(usage)) Directory.Delete(usage, true);
+                    time.Clear(); switches.Clear(); dirty = false; day = null; prev = null;
+                } else if (today != day) {
                     if (dirty) Save(Path.Combine(usage, day + ".json"), time, switches);
                     Directory.CreateDirectory(usage); day = today; dirty = false; Load(Path.Combine(usage, day + ".json"), time, switches);
                     foreach (string f in Directory.GetFiles(usage, "*.json")) { // keep 14 days
@@ -255,7 +275,7 @@ static class Hotkeys {
                 if (set != seen) { seen = set; stable = 0; }
                 else if (current == null) current = set;
                 else if (set != current && ++stable >= 3) { current = set; if (dock != null) Run(ps, dock, " -Dock"); }
-                string app = ActiveApp(monitors);
+                string app = learn ? ActiveApp(monitors) : null;
                 if (app != null) {
                     int t; time.TryGetValue(app, out t); time[app] = t + 2; dirty = true;
                     if (prev != null && !string.Equals(prev, app, StringComparison.OrdinalIgnoreCase)) {

@@ -17,9 +17,11 @@ $screens = @([System.Windows.Forms.Screen]::AllScreens | Sort-Object { -[int]$_.
 $mainX = $screens[0].Bounds.X
 
 # Weigh each open window; weight 0 and anything from a game folder is left alone.
-$z = 0; $unknown = New-Object System.Collections.ArrayList
+# While a screen share is guarded, private apps stay where the guard put them.
+$z = 0; $unknown = New-Object System.Collections.ArrayList; $sharing = Test-Sharing
 $items = @([Tiler]::AppWindows([uint32]$PID) | ForEach-Object { $app = Get-AppInfo $_ $cfg
     if ($app.Name -and -not $app.Known) { [void]$unknown.Add($app.Name) }
+    if (Test-HeldByGuard $app.Name $cfg $sharing) { $app.W = 0 }
     $comfort = if (@($cfg.WideApps) -contains $app.Name) { 1280 } else { 800 }   # wide apps (videos, websites) prefer wide slots
     if ($app.W -gt 0) { [pscustomobject]@{ H = $_; Name = $app.Name; W = $app.W; Z = $z; Solo = @($cfg.MainScreenApps) -contains $app.Name; MinW = 0; MinH = 0; ComfortW = $comfort } }; $z++ })
 
@@ -109,8 +111,11 @@ $fpid = 0; [void][Tiler]::GetWindowThreadProcessId($focus, [ref]$fpid)
 $held = $null; if (-not [Tiler]::CanMove($fpid)) { try { $held = [Threading.EventWaitHandle]::OpenExisting('MosaikHeld') } catch { } }
 function Test-Held { if ($held) { return $held.WaitOne(0) }; foreach ($k in $keys) { if ([Tiler]::KeyDown($k)) { return $true } }; $false }
 if (Test-Held) {
-    $forms = @(Show-Preview); $cancel = $false
-    while (Test-Held) { if ([Tiler]::KeyDown(0x1B)) { $cancel = $true; break }; [Windows.Forms.Application]::DoEvents(); Start-Sleep -Milliseconds 20 }   # 0x1B: Esc
+    $forms = @(Show-Preview)
+    $mods = 0; foreach ($k in $keys) { $mods = $mods -bor [int]@{ 0x11 = 2; 0x12 = 1; 0x10 = 4; 0x5B = 8 }[$k] }   # the held hotkey's MOD_ flags
+    [Tiler]::GrabEsc($mods, $true)
+    while (-not ($cancel = [Tiler]::PumpEsc()) -and (Test-Held)) { Start-Sleep -Milliseconds 20 }   # Esc checked once more after the release
+    [Tiler]::GrabEsc(0, $false)
     foreach ($f in $forms) { $f.Dispose() }
     if ($cancel) { if ($tip) { $tip.Dispose() }; return }
 }

@@ -19,6 +19,7 @@ if ($App) {
     $running = { [Tiler]::IsWindow($ind) -and [Tiler]::IsWindowVisible($ind) }
 }
 $other = @([Windows.Forms.Screen]::AllScreens | Where-Object { $_.DeviceName -ne $shared.DeviceName })[0]
+$sharing = New-Object Threading.EventWaitHandle($false, 'ManualReset', 'MosaikSharing')   # exists while a guard runs: Tile-Windows/Restore-Windows leave PrivateApps alone
 $moved = @{}   # window -> where it was
 while (& $running) {
     $focus = [Tiler]::GetForegroundWindow()

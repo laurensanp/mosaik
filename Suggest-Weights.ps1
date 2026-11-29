@@ -1,8 +1,13 @@
 # Suggests weights from how long you actively use each app (recorded by the hotkey helper, see usage\) and applies
 # them only if you type y; also proposes Pairs from the apps you switch between most. Start menu: "Mosaik suggestions". Only settings.json is changed.
+$Host.UI.RawUI.WindowTitle = 'Mosaik suggestions'   # the hotkey helper doesn't count this window as app use
 . "$PSScriptRoot\Layout.ps1"
 $file = Get-SettingsFile $PSScriptRoot
 $cfg = Read-TileSettings $file
+if (-not $cfg.LearnWeights) {
+    Write-Host 'Learning is off, so nothing was recorded. To turn it on, set "LearnWeights": true in settings.json.'
+    Read-Host 'Press Enter to close' | Out-Null; return
+}
 $use = Get-Usage $PSScriptRoot
 $hours = 0.0; foreach ($v in $use.Time.Values) { $hours += $v / 3600 }
 Write-Host ('Active time recorded in the last 14 days: {0:0.0} h' -f $hours)

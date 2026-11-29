@@ -54,10 +54,11 @@ $t = Set-NewApps '{ "New": ["a", "b"] }' @(); if ($t -ne '{ "New": [] }') { thro
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); New-Item -ItemType Directory "$tmp\usage" | Out-Null
 try {
     Set-Content "$tmp\usage\2026-11-27.json" '{"Time":{"Code":10000,"Spotify":900},"Switches":{"Code|chrome":30}}'
-    Set-Content "$tmp\usage\2026-11-28.json" '{"Time":{"code":5000,"chrome":3000,"NewApp":4000},"Switches":{"Code|chrome":5}}'
+    Set-Content "$tmp\usage\2026-11-28.json" '{"Time":{"code":5000,"chrome":3000,"NewApp":4000,"MosaikHotkeys":2},"Switches":{"Code|chrome":5,"Code|MosaikHotkeys":1}}'
     $u = Get-Usage $tmp
 } finally { Remove-Item $tmp -Recurse }
 if ($u.Time['Code'] -ne 15000 -or $u.Switches['Code|chrome'] -ne 35) { throw "usage files not summed: $($u.Time['Code'])" }
+if ($u.Time.ContainsKey('MosaikHotkeys') -or $u.Switches.Count -ne 1) { throw "Mosaik's own helper should not count as app use" }
 $w = @{ 'Code' = 5.0; 'Spotify' = 2.0; 'chrome' = 5.0; 'javaw' = 0.0 }
 $by = @{}; foreach ($x in @(Get-WeightSuggestions $u.Time $w)) { $by[$x.Name] = $x.New }
 if ($by.ContainsKey('Code') -or $by.ContainsKey('Spotify')) { throw "top app and weights that are close enough should not change" }
@@ -134,7 +135,21 @@ $stream = [string[]]@('Discord', 'msteams'); $run = [Func[string, bool]] { param
 foreach ($t in @(@('Discord', $false, 200, 100, $true), @('discord', $false, 200, 0, $true), @('Discord', $false, 200, 300, $false), @('Discord', $false, 0, 0, $false),
         @('Discord', $false, 200, 200, $false), @('Zoom', $false, 200, 100, $false), @('MSTeams', $true, 200, 100, $true), @('Spotify', $true, 200, 100, $false), @('msteams', $false, 200, 100, $false))) {
     $got = Invoke-Helper 'Capturing' @($t[0], $t[1], [long]$t[2], [long]$t[3], $stream, $run); if ($got -ne $t[4]) { throw "capturing $($t -join ' ') gave $got" } }
+# Usage tracking leaves Mosaik out: the helper's own process (here: this PowerShell) and Mosaik's script windows.
+foreach ($t in @(@([uint32]$PID, 'anything', $true), @([uint32]0, 'Mosaik preview', $true), @([uint32]0, 'Mosaik suggestions', $true), @([uint32]0, 'Code', $false), @([uint32]0, 'Mosaik - Google Chrome', $false))) {
+    $got = Invoke-Helper 'IsMosaik' @($t[0], $t[1]); if ($got -ne $t[2]) { throw "IsMosaik $($t[0]) '$($t[1])' gave $got" } }
 $null = Invoke-Helper 'SharingApp' @(, [string[]]@('Discord', 'MSTeams', 'chrome'))   # real registry, read only: must not throw
+# Learning is opt-in: off by default, the helper reads the flag from settings.json before settings.default.json.
+if ($cfg.LearnWeights -ne $false -or $c.LearnWeights -ne $false) { throw "LearnWeights should default to false" }
+$f = [Reflection.BindingFlags]'NonPublic,Static'
+foreach ($t in @(@('', '{"LearnWeights": false}', $false), @('{"LearnWeights": true}', '{"LearnWeights": false}', $true), @('{"_help": {"LearnWeights": "true: ..."}, "LearnWeights": false}', '', $false), @('', '', $false))) {
+    $hk.GetField('settings', $f).SetValue($null, $t[0]); $hk.GetField('defaults', $f).SetValue($null, $t[1])
+    $got = Invoke-Helper 'Flag' @(, 'LearnWeights'); if ($got -ne $t[2]) { throw "Flag LearnWeights '$($t[0])' / '$($t[1])' gave $got" } }
+# Screen-share guard: while its MosaikSharing event exists, private apps are held (left out of tiling, dock restore, undo).
+if (Test-Sharing) { throw "a guard is running: close the share before testing" }
+if (Test-HeldByGuard 'WhatsApp' $cfg (Test-Sharing)) { throw "not sharing: nothing held" }
+$ev = New-Object Threading.EventWaitHandle($false, 'ManualReset', 'MosaikSharing')
+try { if (-not (Test-Sharing) -or -not (Test-HeldByGuard 'WhatsApp' $cfg $true) -or (Test-HeldByGuard 'Code' $cfg $true)) { throw "sharing: private apps should be held, others not" } } finally { $ev.Dispose() }
 # Rename: an old Tile Windows folder moves over (settings, usage, docks, minsizes; nothing already there is overwritten), its shortcuts go.
 $tmp = Join-Path ([IO.Path]::GetTempPath()) ("tw-test-" + [guid]::NewGuid()); $o = "$tmp\TileWindows"; $n = "$tmp\Mosaik"
 New-Item -ItemType Directory "$o\usage", $n, "$tmp\menu", "$tmp\startup" | Out-Null

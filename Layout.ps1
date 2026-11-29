@@ -34,9 +34,14 @@ function Read-TileSettings([string]$path) {
     }
     $cfg.Weights = $lookup
     $def = Join-Path (Split-Path $path) 'settings.default.json'   # settings added later: an older settings.json gets the defaults
-    foreach ($k in 'Pairs', 'StreamApps', 'PrivateApps', 'ShareWindows') { if ($null -eq $cfg.$k -and (Test-Path $def)) { $cfg | Add-Member $k (Get-Content $def -Raw -Encoding UTF8 | ConvertFrom-Json).$k } }
+    foreach ($k in 'Pairs', 'StreamApps', 'PrivateApps', 'ShareWindows', 'LearnWeights') { if ($null -eq $cfg.$k -and (Test-Path $def)) { $cfg | Add-Member $k (Get-Content $def -Raw -Encoding UTF8 | ConvertFrom-Json).$k } }
     $cfg
 }
+
+# While Share-Guard.ps1 runs (it holds the MosaikSharing event), apps in PrivateApps are left out of tiling, dock restore
+# and undo, so they don't come back onto the shared monitor. shortcut: also the app that shares, if it is in PrivateApps.
+function Test-Sharing { try { [Threading.EventWaitHandle]::OpenExisting('MosaikSharing').Dispose(); $true } catch { $false } }
+function Test-HeldByGuard([string]$name, $cfg, [bool]$sharing) { $sharing -and @($cfg.PrivateApps) -contains $name }
 
 # Process name and weight of a window. Weight 0 for anything from a game folder; Known = has an entry in Weights.
 function Get-AppInfo([IntPtr]$hwnd, $cfg) {
@@ -219,13 +224,13 @@ function Update-MinSizes($sizes, [string]$name, [int]$minW, [int]$minH, [double]
 }
 
 # Sums usage\*.json (written by the hotkey helper, last 14 days): Time = seconds you were active in each app,
-# Switches = "A|B" -> how often you switched between the two.
+# Switches = "A|B" -> how often you switched between the two. Mosaik's own helper (counted by older versions) is left out.
 function Get-Usage([string]$dir) {
     $time = @{}; $switches = @{}
     foreach ($f in @(Get-ChildItem (Join-Path $dir 'usage') -Filter *.json -ErrorAction SilentlyContinue)) {
         try { $d = Get-Content $f.FullName -Raw | ConvertFrom-Json } catch { continue }   # a half-written file is skipped
-        foreach ($p in $d.Time.PSObject.Properties) { $time[$p.Name] = [int]$time[$p.Name] + $p.Value }
-        foreach ($p in $d.Switches.PSObject.Properties) { $switches[$p.Name] = [int]$switches[$p.Name] + $p.Value }
+        foreach ($p in $d.Time.PSObject.Properties) { if ($p.Name -eq 'MosaikHotkeys') { continue }; $time[$p.Name] = [int]$time[$p.Name] + $p.Value }
+        foreach ($p in $d.Switches.PSObject.Properties) { if (@($p.Name -split '\|') -contains 'MosaikHotkeys') { continue }; $switches[$p.Name] = [int]$switches[$p.Name] + $p.Value }
     }
     @{ Time = $time; Switches = $switches }
 }

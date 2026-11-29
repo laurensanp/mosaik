@@ -155,6 +155,25 @@ public static class Tiler {
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vk);
     [DllImport("user32.dll")] static extern int SetWindowLong(IntPtr h, int i, int v);
     public static bool KeyDown(int vk) { return (GetAsyncKeyState(vk) & 0x8000) != 0; }
+    struct MSG { public IntPtr hwnd; public uint message; public IntPtr wParam, lParam; public uint time; public int x, y; }
+    [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h, int id, uint mods, uint vk);
+    [DllImport("user32.dll")] static extern bool UnregisterHotKey(IntPtr h, int id);
+    [DllImport("user32.dll")] static extern bool PeekMessage(out MSG m, IntPtr h, uint min, uint max, uint remove);
+    [DllImport("user32.dll")] static extern bool TranslateMessage(ref MSG m);
+    [DllImport("user32.dll")] static extern IntPtr DispatchMessage(ref MSG m);
+    // Esc as a hotkey of this thread while the preview shows (without and with the held hotkey's modifiers): any press
+    // cancels, also a very short one or with an app run as administrator in front, and it doesn't reach the app as well.
+    public static void GrabEsc(uint mods, bool on) {
+        if (!on) { UnregisterHotKey(IntPtr.Zero, 1); UnregisterHotKey(IntPtr.Zero, 2); return; }
+        RegisterHotKey(IntPtr.Zero, 1, 0x4000, 0x1B); RegisterHotKey(IntPtr.Zero, 2, mods | 0x4000, 0x1B);   // MOD_NOREPEAT
+        GetAsyncKeyState(0x1B);   // if another program has Esc as a hotkey: clears "pressed since the last call" for PumpEsc
+    }
+    // Handles this thread's window messages (the preview, instead of Application.DoEvents); true if Esc was pressed.
+    public static bool PumpEsc() {
+        MSG m; bool esc = false;
+        while (PeekMessage(out m, IntPtr.Zero, 0, 0, 1)) { if (m.message == 0x0312) esc = true; else { TranslateMessage(ref m); DispatchMessage(ref m); } }   // PM_REMOVE, WM_HOTKEY
+        return esc || (GetAsyncKeyState(0x1B) & 0x8001) != 0;
+    }
     // Shows a (preview) window that never takes focus and lets clicks through: WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT.
     public static void ShowPassive(IntPtr h) { SetWindowLong(h, -20, GetWindowLong(h, -20) | 0x080000A0); ShowWindow(h, 4); }
 
